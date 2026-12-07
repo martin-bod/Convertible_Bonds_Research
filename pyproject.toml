@@ -47,7 +47,7 @@ packages = ["src/cbresearch"]
 [tool.pytest.ini_options]
 minversion = "8.0"
 testpaths = ["tests"]
-pythonpath = ["."]
+pythonpath = [".", "src"]
 addopts = [
     "-ra",
     "--strict-markers",

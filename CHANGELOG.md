@@ -15,3 +15,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Black–Scholes vanilla prices and analytic Greeks.
 - Black–Scholes convertible approximation (bond floor + κ·call) with analytic Greeks.
 - Tsiveriotis–Fernandes closed form for conversion at maturity only (validation anchor).
+- Shared exercise policy (call with forced conversion, soft-call trigger, put, conversion).
+- Lattice engine shared by all trees, with four discounting schemes: risk-free, risky,
+  Goldman Sachs blended, Tsiveriotis–Fernandes. Broadie–Detemple smoothing of the last step.
+- CRR binomial and trinomial pricers; TF binomial and TF trinomial pricers.
+
+### Known limitations
+- TF trees on **callable bonds with coupons** converge erratically, in O(N^-1/2): the TF
+  cash component jumps by about the call price at the forced-conversion boundary, and that
+  boundary moves with accrued interest. Use the TF PDE as the reference for such contracts.
