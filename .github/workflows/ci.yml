@@ -37,3 +37,6 @@ jobs:
       - name: Slow validation suite
         if: matrix.python-version == '3.12'
         run: pytest -m slow
+      - name: Convergence report (smoke run)
+        if: matrix.python-version == '3.12'
+        run: python scripts/convergence_report.py --quick --no-figures --output "$RUNNER_TEMP/report"

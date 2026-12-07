@@ -61,6 +61,25 @@ pytest -m slow            # convergence and cross-model validation
 Besides analytic anchors (Black–Scholes limits, the TF European closed form), the test suite
 reproduces the benchmark of Ayache, Forsyth and Vetzal (2003), *The Valuation of Convertible
 Bonds With Credit Risk*, Tables 2-4: no-default value 125.9529 and TF value 123.9705.
+148 frozen values (`tests/regression/golden_values.json`) guard every engine against any
+unintended change.
+
+The full convergence study (observed orders, AFV comparison, Greeks across engines) is in
+[`docs/research/validation_report.md`](docs/research/validation_report.md). To reproduce it:
+
+```bash
+PYTHONPATH=src python scripts/convergence_report.py           # about 35 s
+PYTHONPATH=src python scripts/convergence_report.py --quick   # smoke run
+```
+
+## Documentation and notebooks
+
+* [`docs/theory/`](docs/theory/index.md): one note per model (conventions, bond floor,
+  Black–Scholes approximation, CRR, trinomial, Tsiveriotis–Fernandes, TF PDE, Greeks,
+  convergence).
+* `notebooks/01_*` to `notebooks/06_*`: one notebook per model. They only call the library and
+  use the canonical contracts of `cbresearch.examples`. Install the extras with
+  `pip install -e ".[notebooks]"`.
 
 ## Repository layout
 
