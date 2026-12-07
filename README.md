@@ -1,0 +1,63 @@
+# cbresearch
+
+A Python quantitative research library for **convertible bond pricing**. It prioritises
+mathematical correctness, numerical stability, convergence and reproducibility.
+
+## Scope — Version 1 (classical models)
+
+| # | Model | Module |
+|---|-------|--------|
+| 1 | Bond floor (straight-bond investment value) | `cbresearch.pricing.bond` |
+| 2 | Black–Scholes approximation (bond floor + κ·call) | `cbresearch.pricing.black_scholes` |
+| 3 | Cox–Ross–Rubinstein binomial tree | `cbresearch.pricing.trees` |
+| 4 | Trinomial tree | `cbresearch.pricing.trees` |
+| 5 | Tsiveriotis–Fernandes binomial model | `cbresearch.pricing.tsiveriotis_fernandes` |
+| 6 | Tsiveriotis–Fernandes PDE (Crank–Nicolson) | `cbresearch.pricing.tsiveriotis_fernandes` |
+| 7 | Greeks: Delta, Gamma, Vega, Theta, Rho (+ credit-spread sensitivity) | `cbresearch.risk` |
+
+### Three quantities that must not be confused
+
+* **Bond floor B** — present value, at the risky rate r + r_c, of *all* contractual cash flows
+  assuming conversion never happens. It does not depend on S, and it is **not** a component of V.
+* **TF cash component C(S, t)** — present value, at r + r_c, of the cash actually received under
+  the optimal policy (coupons before conversion, redemption, put or call cash).
+* **TF equity component E(S, t) = V − C** — present value, at r, of the shares received on
+  conversion.
+
+## Installation (development)
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -e ".[dev]"
+pre-commit install
+```
+
+## Quality checks
+
+```bash
+ruff check . && ruff format --check .
+mypy
+pytest -m "not slow"      # fast suite
+pytest -m slow            # convergence and cross-model validation
+```
+
+## Conventions
+
+* Prices are **dirty**, per **100 nominal**, unless stated otherwise.
+* Time is measured in **year fractions** (ACT/365F when converted from dates).
+* Rates are continuously compounded.
+* Greeks units: Delta per unit of S, Gamma per unit of S², Vega per 1 vol point,
+  Rho and credit sensitivity per 1 bp, Theta per calendar day.
+
+## Repository layout
+
+```
+src/cbresearch/   library code
+tests/            unit, integration, regression tests and fixtures
+docs/theory/      mathematical notes, one per model
+docs/research/    validation reports
+notebooks/        research notebooks (they call the library; no pricing logic inside)
+research_papers/  reference literature
+scripts/          reproducible validation and figure-generation scripts
+```
