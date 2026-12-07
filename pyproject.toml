@@ -28,7 +28,11 @@ dev = [
     "ruff>=0.6",
     "mypy>=1.11",
     "scipy-stubs>=1.13",
+    "matplotlib>=3.8",
     "pre-commit>=3.7",
+]
+gui = [
+    "matplotlib>=3.8",
 ]
 notebooks = [
     "jupyter>=1.0",
@@ -39,6 +43,9 @@ docs = [
     "mkdocs-material>=9.5",
     "mkdocstrings[python]>=0.25",
 ]
+
+[project.scripts]
+cbresearch-gui = "cbresearch.gui.app:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/cbresearch"]
@@ -117,3 +124,8 @@ strict = true
 warn_unreachable = true
 files = ["src"]
 plugins = []
+
+[[tool.mypy.overrides]]
+# matplotlib's Tk backend is not annotated.
+module = "cbresearch.gui.app"
+disallow_untyped_calls = false

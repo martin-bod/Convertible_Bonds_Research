@@ -1,0 +1,69 @@
+"""Smoke test of the Tk window (skipped without a display)."""
+
+import time
+
+import pytest
+
+tk = pytest.importorskip("tkinter")
+pytest.importorskip("matplotlib")
+
+from cbresearch.gui.app import PricerApp  # noqa: E402
+
+
+@pytest.fixture
+def app():  # type: ignore[no-untyped-def]
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display")
+    root.withdraw()
+    yield PricerApp(root)
+    root.destroy()
+
+
+def pump(app: PricerApp, timeout: float = 60.0) -> None:
+    """Process events until the worker thread has finished."""
+    t0 = time.time()
+    app.root.update()
+    while app.busy and time.time() - t0 < timeout:
+        app.root.update()
+        time.sleep(0.02)
+    app.root.update()
+
+
+def test_price_then_greeks(app: PricerApp) -> None:
+    app.vars["n_space"].set("200")
+    app.vars["n_time"].set("100")
+    assert str(app.greeks_btn["state"]) == "disabled"
+    assert app.vars["constraints"].get() == "implicit"
+    assert app.vars["call_treatment"].get() == "equity"
+    app._on_price()
+    pump(app)
+    assert app.valuation is not None
+    assert str(app.greeks_btn["state"]) == "normal"
+    labels = {
+        app.results.item(child, "text")
+        for section in app.results.get_children()
+        for child in app.results.get_children(section)
+    }
+    assert {"Bond floor B", "TF cash component C", "Parity κS"} <= labels
+    app.flags["profiles"].set(False)
+    app._on_greeks()
+    pump(app)
+    names = [app.summary.item(i, "values")[0] for i in app.summary.get_children()]
+    assert names[:6] == ["Delta", "Gamma", "Vega", "Theta", "Rho", "Credit Rho"]
+    assert len(app.tabs.tabs()) == 7
+
+
+def test_preset_and_invalid_input(app: PricerApp, monkeypatch: pytest.MonkeyPatch) -> None:
+    app._load_preset("AFV (2003) benchmark")
+    assert app.vars["coupon_rate"].get() == "8"
+    assert app.flags["has_put"].get()
+    errors: list[str] = []
+    monkeypatch.setattr(
+        "cbresearch.gui.app.messagebox.showerror", lambda *a, **k: errors.append(a[1])
+    )
+    app.vars["spot"].set("abc")
+    app._on_price()
+    assert errors
+    assert "Spot" in errors[0]

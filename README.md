@@ -72,6 +72,20 @@ PYTHONPATH=src python scripts/convergence_report.py           # about 35 s
 PYTHONPATH=src python scripts/convergence_report.py --quick   # smoke run
 ```
 
+## Desktop pricer (GUI)
+
+```bash
+pip install -e ".[gui]"
+cbresearch-gui            # or: python -m cbresearch.gui
+```
+
+Enter the contract (coupons, call, put, conversion style) and the market, choose a model
+(Black–Scholes approximation, TF closed form, CRR, trinomial, TF trees, TF PDE) and press
+**Price**: the bottom-left panel shows the price, bond floor, TF cash and equity components,
+premiums and all inputs. **Greeks** then fills the bottom-right panel, one tab per Greek with
+its profile against the share price. Examples (canonical contracts, AFV benchmark) can be
+loaded from the *Example* list.
+
 ## Documentation and notebooks
 
 * [`docs/theory/`](docs/theory/index.md): one note per model (conventions, bond floor,
