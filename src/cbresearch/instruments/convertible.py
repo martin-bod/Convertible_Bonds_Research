@@ -99,6 +99,23 @@ class ConvertibleBond:
         return self.redemption_amount + self.final_coupon
 
     @property
+    def cash_on_maturity_conversion(self) -> float:
+        """Cash received *in addition to the shares* when converting at maturity.
+
+        The final coupon if ``accrued_on_conversion`` is set, otherwise 0.
+        """
+        return self.final_coupon if self.accrued_on_conversion else 0.0
+
+    @property
+    def maturity_conversion_strike(self) -> float:
+        """Share price above which conversion at maturity beats redemption.
+
+        The maturity payoff ``max(κS + c_conv, R + c_N)`` equals
+        ``R + c_N + κ·max(S − K, 0)`` with ``K = (R + c_N − c_conv) / κ``.
+        """
+        return (self.terminal_cash - self.cash_on_maturity_conversion) / self.conversion_ratio
+
+    @property
     def conversion_price(self) -> float:
         """Effective share price paid on conversion: ``face / κ``."""
         return self.face / self.conversion_ratio
