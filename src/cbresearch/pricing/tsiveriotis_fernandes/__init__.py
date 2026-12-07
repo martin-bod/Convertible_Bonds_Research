@@ -5,5 +5,12 @@ from cbresearch.pricing.tsiveriotis_fernandes.tf_binomial import (
     TFBinomialPricer,
     TFTrinomialPricer,
 )
+from cbresearch.pricing.tsiveriotis_fernandes.tf_pde import PDESolution, TFPDEPricer
 
-__all__ = ["TFBinomialPricer", "TFEuropeanClosedForm", "TFTrinomialPricer"]
+__all__ = [
+    "PDESolution",
+    "TFBinomialPricer",
+    "TFEuropeanClosedForm",
+    "TFPDEPricer",
+    "TFTrinomialPricer",
+]

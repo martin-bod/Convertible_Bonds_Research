@@ -19,8 +19,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Lattice engine shared by all trees, with four discounting schemes: risk-free, risky,
   Goldman Sachs blended, Tsiveriotis–Fernandes. Broadie–Detemple smoothing of the last step.
 - CRR binomial and trinomial pricers; TF binomial and TF trinomial pricers.
+- TF PDE solved by Crank–Nicolson in x = ln S: C and E = V − C decouple in the continuation
+  region (two tridiagonal solves per step), Rannacher start-up after maturity and each event,
+  cell-averaged maturity data, exact event dates on the time grid, projection for constraints.
+  Second-order convergence on the European anchor.
 
 ### Known limitations
 - TF trees on **callable bonds with coupons** converge erratically, in O(N^-1/2): the TF
   cash component jumps by about the call price at the forced-conversion boundary, and that
   boundary moves with accrued interest. Use the TF PDE as the reference for such contracts.
+- The TF PDE applies constraints by projection: first order in Δt for American conversion,
+  slower for callable bonds. A penalty formulation is planned.
