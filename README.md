@@ -91,6 +91,8 @@ loaded from the *Example* list.
 * [`docs/theory/`](docs/theory/index.md): one note per model (conventions, bond floor,
   Black–Scholes approximation, CRR, trinomial, Tsiveriotis–Fernandes, TF PDE, Greeks,
   convergence).
+* `notebooks/00_introduction/00_model_comparison.ipynb`: all models side by side, and why their
+  prices differ (contract features, credit treatment, numerical error).
 * `notebooks/01_*` to `notebooks/06_*`: one notebook per model. They only call the library and
   use the canonical contracts of `cbresearch.examples`. Install the extras with
   `pip install -e ".[notebooks]"`.
