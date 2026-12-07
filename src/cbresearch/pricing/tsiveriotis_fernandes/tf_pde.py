@@ -83,6 +83,8 @@ class PDESolution:
     cash: FloatArray
     times: FloatArray
     peclet: float
+    value_next: FloatArray
+    """Values at the first time node ``times[1]`` (used for Theta)."""
 
     @property
     def price(self) -> float:
@@ -246,6 +248,7 @@ class TFPDEPricer:
             V, C = averaged
         E = V - C
         since_event = 0
+        value_next = V
         for n in range(N - 1, -1, -1):
             if is_event[n + 1]:
                 since_event = 0
@@ -261,8 +264,10 @@ class TFPDEPricer:
             C = C + terms.coupon[n]
             V, C = policy(C + E, C, n)
             E = V - C
+            if n == 1:
+                value_next = V
 
-        return PDESolution(grid, V, C, times, op_c.peclet)
+        return PDESolution(grid, V, C, times, op_c.peclet, value_next)
 
     def price(self, bond: ConvertibleBond, market: MarketData) -> PricingResult:
         """Return the TF price with its cash/equity decomposition."""

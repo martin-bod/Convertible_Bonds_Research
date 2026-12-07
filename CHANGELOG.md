@@ -23,6 +23,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   region (two tridiagonal solves per step), Rannacher start-up after maturity and each event,
   cell-averaged maturity data, exact event dates on the time grid, projection for constraints.
   Second-order convergence on the European anchor.
+- Greeks (Delta, Gamma, Vega, Theta, Rho, credit Rho) with three engines: Pelsser–Vorst
+  extended trees, grid-based PDE Greeks with frozen-grid bumps, and generic bump-and-reprice.
 
 ### Known limitations
 - TF trees on **callable bonds with coupons** converge erratically, in O(N^-1/2): the TF
