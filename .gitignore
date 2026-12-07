@@ -9,7 +9,9 @@ build/
 dist/
 
 # Environments
+.venv
 .venv/
+*.nosync/
 venv/
 .env
 
