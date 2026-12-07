@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from cbresearch.instruments.convertible import ConvertibleBond
 from cbresearch.market.market_data import MarketData
 from cbresearch.pricing.base import PricingResult
+from cbresearch.pricing.policy import CallTreatment
 from cbresearch.pricing.trees.engine import LatticeKind, lattice_result, solve_lattice
 from cbresearch.pricing.trees.lattice import Discounting
 
@@ -50,6 +51,7 @@ class CRRPricer:
     discounting: Discounting = Discounting.RISK_FREE
     average_odd_even: bool = False
     smoothing: bool = True
+    call_treatment: CallTreatment = CallTreatment.EQUITY
 
     @property
     def name(self) -> str:
@@ -69,6 +71,7 @@ class CRRPricer:
             n_steps=self.n_steps,
             discounting=self.discounting,
             smoothing=self.smoothing,
+            call_treatment=self.call_treatment,
         )
         if not self.average_odd_even:
             return lattice_result(sol, bond, market, self.name, self.n_steps, self._extra)
@@ -79,6 +82,7 @@ class CRRPricer:
             n_steps=self.n_steps + 1,
             discounting=self.discounting,
             smoothing=self.smoothing,
+            call_treatment=self.call_treatment,
         )
         avg = type(sol)(
             value=0.5 * (sol.value + sol2.value),

@@ -3,7 +3,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from cbresearch.pricing.policy import Region, apply_exercise_policy
+from cbresearch.pricing.policy import CallTreatment, Region, apply_exercise_policy
 
 NAN = float("nan")
 
@@ -18,6 +18,7 @@ def run(
     conv_ok: bool = True,
     cc: float = 0.0,
     c: float | None = None,
+    treatment: CallTreatment = CallTreatment.CASH,
 ):  # type: ignore[no-untyped-def]
     res = apply_exercise_policy(
         np.array([v]),
@@ -29,6 +30,7 @@ def run(
         call_price=call,
         call_trigger=trig,
         put_price=put,
+        call_treatment=treatment,
     )
     return float(res.value[0]), float(res.cash[0]), int(res.region[0])
 
@@ -48,6 +50,12 @@ def test_conversion_not_allowed() -> None:
 
 def test_call_paid_in_cash() -> None:
     assert run(120.0, 100.0, call=112.0, c=70.0) == (112.0, 112.0, Region.CALL)
+
+
+def test_original_tf_books_call_as_equity() -> None:
+    """AFV (2003) eqs. 5.6-5.7: when V >= B_c the bond component is set to 0."""
+    res = run(120.0, 100.0, call=112.0, c=70.0, treatment=CallTreatment.EQUITY)
+    assert res == (112.0, 0.0, Region.CALL)
 
 
 def test_forced_conversion() -> None:

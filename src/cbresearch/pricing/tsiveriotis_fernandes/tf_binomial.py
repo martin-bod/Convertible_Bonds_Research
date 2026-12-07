@@ -7,20 +7,26 @@ lattice:
 
 .. math::
 
-    C_h = e^{-(r+r_c)Δt}\,\mathbb{E}[C'] + \text{coupon}, \qquad
+    C_h = e^{-(r+r_c)Δt}\,\mathbb{E}[C'], \qquad
     E_h = e^{-rΔt}\,\mathbb{E}[V' - C'], \qquad V_h = C_h + E_h
 
-followed by the shared exercise policy (:mod:`cbresearch.pricing.policy`):
+followed by the shared exercise policy (:mod:`cbresearch.pricing.policy`), after
+which any coupon due at the node is added to both ``V`` and ``C`` (decisions are
+taken ex-coupon):
 
-======================  ==========  ===========
+======================  ==========  ====================================
 Event                   ``V``       ``C``
-======================  ==========  ===========
+======================  ==========  ====================================
 hold                    ``V_h``     ``C_h``
 conversion              ``κS``      ``0``
-call (cash)             ``K_c``     ``K_c``
+call (cash)             ``K_c``     ``0`` (original TF) or ``K_c``
 call, forced conversion ``κS``      ``0``
 put                     ``K_p``     ``K_p``
-======================  ==========  ===========
+======================  ==========  ====================================
+
+The original TF convention books a call as equity (``C = 0``), as restated by
+Ayache, Forsyth and Vetzal (2003, eqs. 5.6–5.7); ``call_treatment="cash"``
+books it as cash instead (see :class:`~cbresearch.pricing.policy.CallTreatment`).
 
 Assumptions: constant credit spread, zero recovery on the cash component, no jump
 in the share price at default (criticised by Ayache, Forsyth and Vetzal, 2003).
@@ -37,6 +43,7 @@ from dataclasses import dataclass
 from cbresearch.instruments.convertible import ConvertibleBond
 from cbresearch.market.market_data import MarketData
 from cbresearch.pricing.base import PricingResult
+from cbresearch.pricing.policy import CallTreatment
 from cbresearch.pricing.trees.engine import LatticeKind, lattice_result, solve_lattice
 from cbresearch.pricing.trees.lattice import Discounting
 
@@ -52,6 +59,7 @@ class TFBinomialPricer:
 
     n_steps: int = 500
     smoothing: bool = True
+    call_treatment: CallTreatment = CallTreatment.EQUITY
 
     @property
     def name(self) -> str:
@@ -67,9 +75,18 @@ class TFBinomialPricer:
             n_steps=self.n_steps,
             discounting=Discounting.TF,
             smoothing=self.smoothing,
+            call_treatment=self.call_treatment,
         )
         return lattice_result(
-            sol, bond, market, self.name, self.n_steps, {"smoothing": self.smoothing}
+            sol,
+            bond,
+            market,
+            self.name,
+            self.n_steps,
+            {
+                "smoothing": self.smoothing,
+                "call_treatment": CallTreatment(self.call_treatment).value,
+            },
         )
 
 
@@ -80,6 +97,7 @@ class TFTrinomialPricer:
     n_steps: int = 500
     stretch: float = math.sqrt(3.0)
     smoothing: bool = True
+    call_treatment: CallTreatment = CallTreatment.EQUITY
 
     @property
     def name(self) -> str:
@@ -96,7 +114,16 @@ class TFTrinomialPricer:
             discounting=Discounting.TF,
             stretch=self.stretch,
             smoothing=self.smoothing,
+            call_treatment=self.call_treatment,
         )
         return lattice_result(
-            sol, bond, market, self.name, self.n_steps, {"smoothing": self.smoothing}
+            sol,
+            bond,
+            market,
+            self.name,
+            self.n_steps,
+            {
+                "smoothing": self.smoothing,
+                "call_treatment": CallTreatment(self.call_treatment).value,
+            },
         )

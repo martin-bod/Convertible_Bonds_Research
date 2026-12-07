@@ -45,10 +45,22 @@ pytest -m slow            # convergence and cross-model validation
 ## Conventions
 
 * Prices are **dirty**, per **100 nominal**, unless stated otherwise.
+* Calls and puts are exercised at the dirty price (clean + accrued). At a coupon date before
+  maturity, rights are exercised **ex-coupon** and the coupon is always paid. At maturity the
+  payoff is `max(κS, F + final coupon)`.
+* Holders forfeit accrued interest on conversion (configurable per bond).
+* TF models book a call as **equity** by default (original TF convention); `call_treatment="cash"`
+  books it in the cash component.
 * Time is measured in **year fractions** (ACT/365F when converted from dates).
 * Rates are continuously compounded.
 * Greeks units: Delta per unit of S, Gamma per unit of S², Vega per 1 vol point,
   Rho and credit sensitivity per 1 bp, Theta per calendar day.
+
+## Validation
+
+Besides analytic anchors (Black–Scholes limits, the TF European closed form), the test suite
+reproduces the benchmark of Ayache, Forsyth and Vetzal (2003), *The Valuation of Convertible
+Bonds With Credit Risk*, Tables 2-4: no-default value 125.9529 and TF value 123.9705.
 
 ## Repository layout
 

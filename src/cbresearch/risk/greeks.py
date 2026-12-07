@@ -157,9 +157,11 @@ def tree_greeks(
     discounting: str = "tf",
     n_steps: int = 1000,
     smoothing: bool = True,
+    call_treatment: str = "equity",
     sizes: BumpSizes | None = None,
 ) -> Greeks:
     """Pelsser–Vorst Delta, Gamma, Theta and bumped Vega/Rho on a lattice."""
+    from cbresearch.pricing.policy import CallTreatment
     from cbresearch.pricing.trees.engine import LatticeKind, solve_lattice_extended
     from cbresearch.pricing.trees.lattice import Discounting, LatticeSolution
 
@@ -168,7 +170,13 @@ def tree_greeks(
 
     def solve(b: ConvertibleBond, m: MarketData) -> LatticeSolution:
         return solve_lattice_extended(
-            b, m, kind=k, n_steps=n_steps, discounting=d, smoothing=smoothing
+            b,
+            m,
+            kind=k,
+            n_steps=n_steps,
+            discounting=d,
+            smoothing=smoothing,
+            call_treatment=CallTreatment(call_treatment),
         )
 
     def price_fn(b: ConvertibleBond, m: MarketData) -> float:

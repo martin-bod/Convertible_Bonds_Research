@@ -26,9 +26,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Greeks (Delta, Gamma, Vega, Theta, Rho, credit Rho) with three engines: Pelsser–Vorst
   extended trees, grid-based PDE Greeks with frozen-grid bumps, and generic bump-and-reprice.
 
+- Reproduction of Ayache, Forsyth and Vetzal (2003), Tables 2-4 (regression tests): no-default
+  value 125.9530 vs 125.9529; TF value 123.9703 vs 123.9705 (6400 × 6400).
+- TF PDE: partially implicit constraints (AFV 2003, appendix A.1) with a penalty solver for the
+  two-sided linear complementarity problem; now the default (`constraints="implicit"`).
+- `CallTreatment`: the original TF convention books a call as equity (B = 0, C = B_c, AFV eqs.
+  5.6-5.7), now the default; `"cash"` keeps the call price in the cash component.
+
+### Changed
+- **Coupon dates**: before maturity, rights are exercised ex-coupon and the coupon is added after
+  the exercise decision, V(t⁻) = V(t⁺) + K (AFV eq. 6.4). Previously an issuer could call an
+  instant before a coupon to avoid paying it, which lowered the AFV benchmark by about 1.5.
+
 ### Known limitations
 - TF trees on **callable bonds with coupons** converge erratically, in O(N^-1/2): the TF
   cash component jumps by about the call price at the forced-conversion boundary, and that
   boundary moves with accrued interest. Use the TF PDE as the reference for such contracts.
-- The TF PDE applies constraints by projection: first order in Δt for American conversion,
-  slower for callable bonds. A penalty formulation is planned.
+- The TF PDE converges at first order in Δt when constraints are active (as stated by AFV for
+  their partially implicit method); the fully coupled LCP is not implemented.

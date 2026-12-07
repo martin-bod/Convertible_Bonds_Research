@@ -27,3 +27,6 @@ htmlcov/
 
 # Generated outputs
 scripts/output/
+
+# Reference literature: copyrighted PDFs stay local
+research_papers/**/*.pdf

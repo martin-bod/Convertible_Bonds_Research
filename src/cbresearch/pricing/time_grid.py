@@ -12,6 +12,15 @@ partition ``[t_0, t_N]``, so:
 Snapping introduces an ``O(Δt)`` error that vanishes when event dates lie on grid
 nodes. The PDE grid (:func:`event_aligned_times`) places every event date on a
 node, so the mapping is exact there.
+
+Coupon dates (Ayache, Forsyth and Vetzal, 2003, eq. 6.4)
+-------------------------------------------------------
+Before maturity, rights are exercised **ex-coupon** at a coupon date: the
+accrued interest there is 0, the call and put prices are clean, and pricers add
+the coupon *after* applying the exercise policy, ``V(t_i^-) = V(t_i^+) + K_i``.
+The holder therefore always receives a coupon that falls due, and the issuer
+cannot call an instant before a payment to avoid it. At maturity the payoff is
+``max(κS, F + K_last)``: the final coupon is only paid on redemption.
 """
 
 import itertools
@@ -38,7 +47,8 @@ class ContractTerms:
     coupon
         Coupon cash paid at each node (0 if none).
     accrued
-        Accrued interest at each node; equals the full coupon at a node that pays one.
+        Accrued interest at each node: 0 at a coupon node before maturity
+        (ex-coupon), the final coupon at maturity.
     can_convert
         Whether conversion is allowed at each node.
     call_price
@@ -126,7 +136,8 @@ def build_contract_terms(bond: ConvertibleBond, times: FloatArray) -> ContractTe
 
     accrued = np.array([bond.accrued_interest(float(x)) for x in t])
     has_coupon = paid_at >= 0
-    accrued[has_coupon] = coupon[has_coupon]
+    accrued[has_coupon] = 0.0  # exercise decisions are taken ex-coupon
+    accrued[n] = coupon[n]  # at maturity the final coupon is part of the redemption
 
     def active(s: float, e: float) -> BoolArray:
         return (s < hi - _TIME_TOL) & (e >= lo - _TIME_TOL)

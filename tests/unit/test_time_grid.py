@@ -32,13 +32,18 @@ def test_aligned_terms_on_uniform_grid() -> None:
     assert terms.n_steps == 100
     # coupons every 10 steps of 0.05
     assert np.flatnonzero(terms.coupon).tolist() == list(range(10, 101, 10))
-    # call from t = 2 (step 40), dirty = 110 + accrued; at a coupon date accrued = full coupon
+    # call from t = 2 (step 40), dirty = 110 + accrued; exercise is ex-coupon on a
+    # coupon date (accrued 0 there), the coupon being added after the decision
     assert np.isnan(terms.call_price[39])
-    assert terms.call_price[40] == pytest.approx(112.0)
+    assert terms.call_price[40] == pytest.approx(110.0)
     assert terms.call_price[45] == pytest.approx(111.0)
-    # put at t = 3 only (step 60), on a coupon date
+    assert terms.call_price[49] == pytest.approx(111.8)
+    # put at t = 3 only (step 60), on a coupon date: clean price
     assert np.flatnonzero(np.isfinite(terms.put_price)).tolist() == [60]
-    assert terms.put_price[60] == pytest.approx(107.0)
+    assert terms.put_price[60] == pytest.approx(105.0)
+    # at maturity the final coupon belongs to the redemption amount
+    assert terms.accrued[100] == pytest.approx(2.0)
+    assert terms.call_price[100] == pytest.approx(112.0)
     assert terms.can_convert.all()
     assert (terms.call_trigger == 0.0).all()
 

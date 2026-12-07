@@ -24,6 +24,10 @@ expectation operator from one level to the previous one. The engine
 
 With ``r_c = 0`` the four schemes give identical prices.
 
+Coupons are added after the exercise policy (decisions are taken ex-coupon, see
+:mod:`cbresearch.pricing.time_grid`). ``call_treatment`` only matters for the
+``tf`` scheme (see :class:`~cbresearch.pricing.policy.CallTreatment`).
+
 Every scheme then applies :func:`cbresearch.pricing.policy.apply_exercise_policy`.
 At maturity the holding value is the redemption cash ``R`` plus the coupon paid at
 the last node.
@@ -42,7 +46,12 @@ from cbresearch.core.types import FloatArray, IntArray
 from cbresearch.core.validation import require_positive
 from cbresearch.instruments.convertible import ConvertibleBond
 from cbresearch.market.market_data import MarketData
-from cbresearch.pricing.policy import PolicyResult, Region, apply_exercise_policy
+from cbresearch.pricing.policy import (
+    CallTreatment,
+    PolicyResult,
+    Region,
+    apply_exercise_policy,
+)
 from cbresearch.pricing.time_grid import ContractTerms
 
 _N_STORED_LEVELS = 3
@@ -196,6 +205,7 @@ def _apply(
     bond: ConvertibleBond,
     terms: ContractTerms,
     n: int,
+    call_treatment: CallTreatment,
 ) -> PolicyResult:
     return apply_exercise_policy(
         hold_v,
@@ -207,6 +217,7 @@ def _apply(
         call_price=float(terms.call_price[n]),
         call_trigger=float(terms.call_trigger[n]),
         put_price=float(terms.put_price[n]),
+        call_treatment=call_treatment,
     )
 
 
@@ -271,6 +282,7 @@ def roll_back(
     discounting: Discounting,
     *,
     smoothing: bool = True,
+    call_treatment: CallTreatment = CallTreatment.EQUITY,
 ) -> LatticeSolution:
     """Value ``bond`` by backward induction on a lattice with uniform time steps.
 
@@ -297,7 +309,7 @@ def roll_back(
         # maturity: holding value is the redemption cash (+ coupon paid at the last node)
         spots = geometry.spots(N)
         redeem = np.full(spots.shape, bond.redemption_amount + terms.coupon[N])
-        res = _apply(redeem, redeem.copy(), spots, bond, terms, N)
+        res = _apply(redeem, redeem.copy(), spots, bond, terms, N, call_treatment)
         value, cash = res.value, res.cash
         prob = _converted(res.region)
         if N < _N_STORED_LEVELS:
@@ -315,20 +327,21 @@ def roll_back(
             ec = geometry.expectation(cash) if scheme is Discounting.TF else ev
             ep = geometry.expectation(prob) if scheme is Discounting.BLENDED else ev
         if scheme is Discounting.TF:
-            hold_c = df_y * ec + cpn
+            hold_c = df_y * ec
             hold_v = hold_c + df_r * (ev - ec)
         elif scheme is Discounting.RISK_FREE:
-            hold_v = df_r * ev + cpn
+            hold_v = df_r * ev
             hold_c = hold_v
         elif scheme is Discounting.RISKY:
-            hold_v = df_y * ev + cpn
+            hold_v = df_y * ev
             hold_c = hold_v
         else:  # BLENDED
             rate = ep * market.rate + (1.0 - ep) * market.risky_rate
-            hold_v = np.exp(-rate * dt) * ev + cpn
+            hold_v = np.exp(-rate * dt) * ev
             hold_c = hold_v
-        res = _apply(hold_v, hold_c, spots, bond, terms, n)
-        value, cash = res.value, res.cash
+        res = _apply(hold_v, hold_c, spots, bond, terms, n, call_treatment)
+        # coupon paid after the (ex-coupon) exercise decisions: V(t-) = V(t+) + K
+        value, cash = res.value + cpn, res.cash + cpn
         if scheme is Discounting.BLENDED:
             prob = np.where(res.region == Region.HOLD, ep, _converted(res.region))
         if n < _N_STORED_LEVELS:

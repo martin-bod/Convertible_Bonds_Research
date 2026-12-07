@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from cbresearch.instruments.convertible import ConvertibleBond
 from cbresearch.market.market_data import MarketData
 from cbresearch.pricing.base import PricingResult
+from cbresearch.pricing.policy import CallTreatment
 from cbresearch.pricing.trees.engine import LatticeKind, lattice_result, solve_lattice
 from cbresearch.pricing.trees.lattice import Discounting
 
@@ -39,6 +40,7 @@ class TrinomialPricer:
     discounting: Discounting = Discounting.RISK_FREE
     stretch: float = math.sqrt(3.0)
     smoothing: bool = True
+    call_treatment: CallTreatment = CallTreatment.EQUITY
 
     @property
     def name(self) -> str:
@@ -55,6 +57,7 @@ class TrinomialPricer:
             discounting=self.discounting,
             stretch=self.stretch,
             smoothing=self.smoothing,
+            call_treatment=self.call_treatment,
         )
         return lattice_result(
             sol, bond, market, self.name, self.n_steps, {"smoothing": self.smoothing}

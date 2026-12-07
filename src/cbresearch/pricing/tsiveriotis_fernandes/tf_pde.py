@@ -14,20 +14,30 @@ Writing ``E = V − C`` decouples it:
 .. math:: C_τ = L C - (r + r_c) C, \qquad E_τ = L E - r E,
 
 so each time step solves two independent tridiagonal systems. The components are
-coupled only through the exercise constraints, applied with the shared policy
-(:mod:`cbresearch.pricing.policy`) after each step (*projection*, or operator
-splitting). Projection is first-order in time near the exercise boundaries.
+coupled only through the exercise constraints:
+
+* ``projection``: the shared policy (:mod:`cbresearch.pricing.policy`) is applied
+  after each step (explicit constraints, operator splitting);
+* ``implicit`` (default): after the projection, the total value is re-solved as a
+  linear complementarity problem ``V_τ = LV − rV − r_c C`` with the constrained
+  cash component as an explicit source, by penalty iteration, and then
+  ``C = min(C, V)``. This is the "partially implicit" method of Ayache, Forsyth
+  and Vetzal (2003, appendix A.1). Without active constraints it reproduces
+  ``C + E`` exactly.
+
+Validation: the benchmark of AFV (2003, Tables 2-4) is reproduced, including
+their explicit-constraint column with ``projection`` (``tests/regression``).
 
 Observed convergence (see ``tests/integration/test_tf_pde.py``)
 -------------------------------------------------------------
 * European conversion (no free boundary): second order in ``(Δx, Δt)`` thanks to
   cell averaging and Rannacher start-up.
-* American conversion: first order in ``Δt`` (projection); the spatial error is
-  small.
-* Callable bonds: the TF cash component jumps by about the call price at the
-  forced-conversion boundary, which moves with accrued interest. Convergence is
-  monotone but slower than first order in ``Δt``. A penalty formulation
-  (Forsyth and Vetzal, 2002) is the planned remedy.
+* American conversion: first order in ``Δt``; the spatial error is small.
+* Callable bonds: the TF cash component jumps at the conversion and call
+  boundaries, which move in time (AFV call it a time-dependent knock-out barrier).
+  Convergence stays about first order in ``Δt`` with both constraint methods;
+  the implicit one has a smaller error constant (about 4 times on the test
+  contracts).
 
 Discretisation
 --------------
@@ -51,6 +61,7 @@ applied at the boundary nodes as everywhere else.
 
 import math
 from dataclasses import dataclass
+from enum import StrEnum
 
 import numpy as np
 
@@ -63,7 +74,7 @@ from cbresearch.pricing.base import PricingResult
 from cbresearch.pricing.bond.bond_floor import bond_floor
 from cbresearch.pricing.finite_difference.grid import LogSpaceGrid
 from cbresearch.pricing.finite_difference.operators import BlackScholesOperator
-from cbresearch.pricing.policy import apply_exercise_policy
+from cbresearch.pricing.policy import CallTreatment, apply_exercise_policy
 from cbresearch.pricing.time_grid import (
     ContractTerms,
     build_contract_terms,
@@ -85,6 +96,8 @@ class PDESolution:
     peclet: float
     value_next: FloatArray
     """Values at the first time node ``times[1]`` (used for Theta)."""
+    penalty_iterations: int = 0
+    """Largest number of penalty iterations over the time steps (0 for projection)."""
 
     @property
     def price(self) -> float:
@@ -146,6 +159,17 @@ def _cell_averaged_maturity_values(
     return cash + equity, cash
 
 
+class ConstraintMethod(StrEnum):
+    """How the exercise constraints are enforced in the TF PDE."""
+
+    PROJECTION = "projection"
+    """Explicit: project ``C`` and ``V`` after each step (operator splitting)."""
+    IMPLICIT = "implicit"
+    """Partially implicit (AFV 2003, appendix A.1): after the projection, the total
+    value is re-solved as a linear complementarity problem with the cash
+    component as an explicit source, by penalty iteration; then ``C = min(C, V)``."""
+
+
 @dataclass(frozen=True, slots=True)
 class TFPDEPricer:
     """Tsiveriotis–Fernandes PDE pricer (Crank–Nicolson, Rannacher, projection).
@@ -168,6 +192,12 @@ class TFPDEPricer:
         (Pooley, Vetzal and Forsyth, 2003). The TF cash payoff is a digital, so
         without averaging the error depends on where the conversion strike falls
         between nodes and convergence drops to first order.
+    call_treatment
+        TF booking of a call paid in cash: ``equity`` (original TF, default) or
+        ``cash`` (see :class:`~cbresearch.pricing.policy.CallTreatment`).
+    constraints
+        ``implicit`` (default): partially implicit constraints with a penalty
+        solve (AFV 2003, appendix A.1); ``projection``: explicit projection only.
     """
 
     n_space: int = 1600
@@ -176,6 +206,8 @@ class TFPDEPricer:
     theta: float = 0.5
     rannacher_steps: int = 2
     cell_averaging: bool = True
+    call_treatment: CallTreatment = CallTreatment.EQUITY
+    constraints: ConstraintMethod = ConstraintMethod.IMPLICIT
 
     def __post_init__(self) -> None:
         require_int_at_least("n_space", self.n_space, 5)
@@ -234,8 +266,25 @@ class TFPDEPricer:
                 call_price=float(terms.call_price[n]),
                 call_trigger=float(terms.call_trigger[n]),
                 put_price=float(terms.put_price[n]),
+                call_treatment=self.call_treatment,
             )
             return res.value, res.cash
+
+        def obstacles(n: int) -> tuple[FloatArray, FloatArray]:
+            """Lower and upper obstacles of the total value at time level ``n``."""
+            conv = kappa * S + (float(terms.accrued[n]) if bond.accrued_on_conversion else 0.0)
+            floor = np.full(S.shape, -np.inf)
+            if terms.can_convert[n]:
+                floor = conv.copy()
+            if np.isfinite(terms.put_price[n]):
+                floor = np.maximum(floor, terms.put_price[n])
+            cap = np.full(S.shape, np.inf)
+            if np.isfinite(terms.call_price[n]):
+                level = np.full(S.shape, terms.call_price[n])
+                if terms.can_convert[n]:
+                    level = np.maximum(level, conv)
+                cap = np.where(terms.call_trigger[n] <= S, level, np.inf)
+            return floor, cap
 
         N = terms.n_steps
         averaged = (
@@ -249,6 +298,7 @@ class TFPDEPricer:
         E = V - C
         since_event = 0
         value_next = V
+        max_iters = 0
         for n in range(N - 1, -1, -1):
             if is_event[n + 1]:
                 since_event = 0
@@ -257,17 +307,41 @@ class TFPDEPricer:
                 sub = [(0.5 * dtau, 1.0), (0.5 * dtau, 1.0)]
             else:
                 sub = [(dtau, self.theta)]
+            v_old = V
+            c_path = [C]  # cash component at the start and after each sub-step
             for h, th in sub:
                 C = op_c.theta_step(C, h, th, C[0] * math.exp(-y * h), C[-1] * math.exp(-y * h))
                 E = op_e.theta_step(E, h, th, E[0] * math.exp(-r * h), E[-1] * math.exp(-q * h))
+                c_path.append(C)
             since_event += 1
-            C = C + terms.coupon[n]
             V, C = policy(C + E, C, n)
+            if ConstraintMethod(self.constraints) is ConstraintMethod.IMPLICIT:
+                # Re-solve V = C + E as one LCP with the (constrained) cash component as
+                # explicit source, over the same sub-steps (AFV 2003, eqs. A.9-A.14).
+                # Without active constraints this reproduces C + E exactly.
+                c_path[-1] = C
+                v_lo, v_hi = float(V[0]), float(V[-1])
+                v_sub = v_old
+                for k, (h, th) in enumerate(sub):
+                    source = -market.credit_spread * (th * c_path[k + 1] + (1.0 - th) * c_path[k])
+                    if k < len(sub) - 1:
+                        v_sub = op_e.theta_step_with_source(v_sub, h, th, source)
+                    else:
+                        floor, cap = obstacles(n)
+                        v_sub, iters = op_e.penalized_theta_step(
+                            v_sub, h, th, v_lo, v_hi, source, floor, cap
+                        )
+                        max_iters = max(max_iters, iters)
+                V = v_sub
+                C = np.minimum(C, V)
+            # coupon paid after the (ex-coupon) exercise decisions: V(t-) = V(t+) + K
+            V = V + terms.coupon[n]
+            C = C + terms.coupon[n]
             E = V - C
             if n == 1:
                 value_next = V
 
-        return PDESolution(grid, V, C, times, op_c.peclet, value_next)
+        return PDESolution(grid, V, C, times, op_c.peclet, value_next, max_iters)
 
     def price(self, bond: ConvertibleBond, market: MarketData) -> PricingResult:
         """Return the TF price with its cash/equity decomposition."""
@@ -290,5 +364,8 @@ class TFPDEPricer:
                 "theta": self.theta,
                 "rannacher_steps": self.rannacher_steps,
                 "cell_averaging": self.cell_averaging,
+                "call_treatment": CallTreatment(self.call_treatment).value,
+                "constraints": ConstraintMethod(self.constraints).value,
+                "penalty_iterations": sol.penalty_iterations,
             },
         )

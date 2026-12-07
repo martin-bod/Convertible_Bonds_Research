@@ -21,12 +21,13 @@ Conversion value
     conversion (0 under the default convention that it is forfeited).
 
 TF cash component
-    Hold: ``C = C_h``. Call or put: the payment is cash, ``C = V``. Conversion
-    (voluntary or forced): only ``c_conv`` is cash, ``C = c_conv``.
+    Hold: ``C = C_h``. Put: the payment is cash, ``C = K_p``. Conversion
+    (voluntary or forced): only ``c_conv`` is cash, ``C = c_conv``. Call paid in
+    cash: depends on :class:`CallTreatment`.
 """
 
 from dataclasses import dataclass
-from enum import IntEnum
+from enum import IntEnum, StrEnum
 
 import numpy as np
 
@@ -41,6 +42,24 @@ class Region(IntEnum):
     CALL = 2
     FORCED_CONVERSION = 3
     PUT = 4
+
+
+class CallTreatment(StrEnum):
+    """How the TF decomposition books a call paid in cash.
+
+    ``EQUITY``
+        Original Tsiveriotis–Fernandes convention, as restated by Ayache, Forsyth
+        and Vetzal (2003, eqs. 5.6–5.7): when ``V >= B_c`` the bond component is
+        set to 0 and the whole value to the equity component, discounted at
+        ``r``. AFV show it is inconsistent: a call just before maturity removes
+        all credit risk (their section 5.2).
+    ``CASH``
+        The call price is cash, booked in the cash component and discounted at
+        ``r + r_c``.
+    """
+
+    EQUITY = "equity"
+    CASH = "cash"
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,6 +82,7 @@ def apply_exercise_policy(
     call_price: float,
     call_trigger: float,
     put_price: float,
+    call_treatment: CallTreatment = CallTreatment.EQUITY,
 ) -> PolicyResult:
     """Apply call, put and conversion rights at one time level.
 
@@ -83,6 +103,8 @@ def apply_exercise_policy(
         Dirty exercise prices, ``NaN`` when the right is not available.
     call_trigger
         Soft-call trigger level on ``S`` (0 for a hard call).
+    call_treatment
+        TF booking of a call paid in cash (see :class:`CallTreatment`).
     """
     value = hold_value.copy()
     cash = hold_cash.copy()
@@ -99,7 +121,8 @@ def apply_exercise_policy(
         forced = called & can_convert & (conv >= call_price)
         cash_call = called & ~forced
         value = np.where(called, payoff_on_call, value)
-        cash = np.where(cash_call, call_price, np.where(forced, conversion_cash, cash))
+        cash_on_call = call_price if CallTreatment(call_treatment) is CallTreatment.CASH else 0.0
+        cash = np.where(cash_call, cash_on_call, np.where(forced, conversion_cash, cash))
         region[cash_call] = Region.CALL
         region[forced] = Region.FORCED_CONVERSION
 

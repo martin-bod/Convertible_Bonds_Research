@@ -10,6 +10,7 @@ from cbresearch.instruments.convertible import ConvertibleBond
 from cbresearch.market.market_data import MarketData
 from cbresearch.pricing.base import PricingResult
 from cbresearch.pricing.bond.bond_floor import bond_floor
+from cbresearch.pricing.policy import CallTreatment
 from cbresearch.pricing.time_grid import ContractTerms, build_contract_terms, uniform_times
 from cbresearch.pricing.trees.lattice import (
     BinomialGeometry,
@@ -37,6 +38,7 @@ def solve_lattice(
     discounting: Discounting,
     stretch: float = math.sqrt(3.0),
     smoothing: bool = True,
+    call_treatment: CallTreatment = CallTreatment.EQUITY,
 ) -> LatticeSolution:
     """Build the lattice for ``bond`` and run the backward induction."""
     require_int_at_least("n_steps", n_steps, 1)
@@ -49,7 +51,15 @@ def solve_lattice(
         geometry = BinomialGeometry(market.spot, market.volatility, drift, dt)
     else:
         geometry = TrinomialGeometry(market.spot, market.volatility, drift, dt, stretch)
-    return roll_back(geometry, terms, bond, market, discounting, smoothing=smoothing)
+    return roll_back(
+        geometry,
+        terms,
+        bond,
+        market,
+        discounting,
+        smoothing=smoothing,
+        call_treatment=call_treatment,
+    )
 
 
 def solve_lattice_extended(
@@ -61,6 +71,7 @@ def solve_lattice_extended(
     discounting: Discounting,
     stretch: float = math.sqrt(3.0),
     smoothing: bool = True,
+    call_treatment: CallTreatment = CallTreatment.EQUITY,
 ) -> LatticeSolution:
     """Lattice started two steps **before** the valuation date (Pelsser and Vorst, 1994).
 
@@ -90,7 +101,15 @@ def solve_lattice_extended(
         geometry = BinomialGeometry(market.spot, market.volatility, drift, dt)
     else:
         geometry = TrinomialGeometry(market.spot, market.volatility, drift, dt, stretch)
-    return roll_back(geometry, terms, bond, market, discounting, smoothing=smoothing)
+    return roll_back(
+        geometry,
+        terms,
+        bond,
+        market,
+        discounting,
+        smoothing=smoothing,
+        call_treatment=call_treatment,
+    )
 
 
 def lattice_result(
