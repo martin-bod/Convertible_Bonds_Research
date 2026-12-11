@@ -7,7 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 - Library of real convertibles: `library/terms/<id>.json` (terms read from EDGAR filings,
-  with sources and fields still to verify) and `library/edgar/<id>/` (the filings,
+  with sources and fields still to verify) and `library/documents/<id>/` (the filings,
   downloaded by `scripts/fetch_edgar.py`). First bond: Amazon 0.75% 2030.
   `cbresearch.instruments.library.load_terms(...).to_bond(valuation_date)`.
 - Market snapshot from free sources (`cbresearch.market.yahoo`, extra `market`): spot,

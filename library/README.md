@@ -2,7 +2,7 @@
 
 ```
 library/
-├── edgar/<id>/      source filings (8-K, indenture, press releases), as published
+├── documents/<id>/  source documents (8-K, indenture, prospectus, press releases), as published
 ├── terms/<id>.json  contractual terms read from those filings
 └── params/<id>.json named parameter sets (market, borrow cost, η, R, α…),
                      created and edited in CB Pricer Arb
@@ -35,6 +35,8 @@ Every term sheet lists in `to_verify` the fields not yet checked against a filin
    export SEC_USER_AGENT="Firstname Lastname email@example.com"   # required by the SEC
    python scripts/fetch_edgar.py <id>
    ```
+   Documents that cannot be downloaded by script (for example the VINCI terms and
+   conditions behind a country selector) are saved by hand in `library/documents/<id>/`.
 4. Check the fields listed in `to_verify` against the documents, then remove them.
 
 ## Using a term sheet

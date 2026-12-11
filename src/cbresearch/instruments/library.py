@@ -1,7 +1,8 @@
 """Term sheets of real convertible bonds stored in ``library/terms``.
 
 A term sheet is a JSON file holding the contractual terms in calendar dates, as
-read from the issuer's EDGAR filings (``library/edgar/<id>``). :func:`load_terms`
+read from the issuer's filings and offering documents
+(``library/documents/<id>``). :func:`load_terms`
 reads it and :meth:`TermSheet.to_bond` turns it into a :class:`ConvertibleBond`
 seen from a valuation date, with the price unit ``face`` (100 by default).
 """
