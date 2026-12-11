@@ -1,4 +1,4 @@
-r"""θ-scheme for the Black–Scholes operator in ``x = ln S`` with constant coefficients.
+r"""θ-scheme for the Black–Scholes operator in ``x = ln S``.
 
 For ``u(x, τ)`` with ``τ`` the time to maturity,
 
@@ -17,6 +17,20 @@ One θ-step solves ``(I − θΔτL) u^{new} = (I + (1−θ)ΔτL) u^{old}`` on 
 with Dirichlet values at both ends. ``θ = ½`` is Crank–Nicolson, ``θ = 1`` fully
 implicit. ``a, c ≥ 0`` (an M-matrix, hence no spurious oscillations from the
 convection term) iff the cell Péclet number ``|ν|Δx/σ² ≤ 1``.
+
+The drift ``ν`` and the discount rate ``ρ`` may be scalars or arrays with one value
+per grid node (e.g. a hazard rate ``p(S)`` in the drift and the discounting, see
+:mod:`cbresearch.pricing.credit`). Scalars broadcast, so the constant-coefficient
+case is computed exactly as before.
+
+Upwinding
+---------
+A hazard rate that grows as ``S → 0`` makes ``ν`` large on the lower part of the
+grid. With ``upwind=True`` the convection term is discretised by a one-sided
+(upwind) difference at the nodes where the Péclet number exceeds 1, and centrally
+elsewhere ("central as much as possible", Forsyth and Vetzal). For ``ν > 0``:
+``a = σ²/(2Δx²)``, ``c = σ²/(2Δx²) + ν/Δx``, ``b = −σ²/Δx² − ν/Δx − ρ`` (mirror for
+``ν < 0``). The scheme stays monotone, first order at those nodes only.
 """
 
 from dataclasses import dataclass
@@ -27,32 +41,82 @@ from scipy.linalg import solve_banded
 from cbresearch.core.exceptions import ConvergenceError
 from cbresearch.core.types import BoolArray, FloatArray
 
+Coefficient = float | FloatArray
+"""A scalar, or one value per grid node."""
+
+
+def _interior(value: Coefficient) -> Coefficient:
+    """Values on the interior nodes (scalars are returned unchanged)."""
+    if np.ndim(value) == 0:
+        return float(value)
+    return np.asarray(value, dtype=np.float64)[1:-1]
+
+
+def _end(value: Coefficient, index: int) -> float:
+    """Value at a boundary node (``index`` 0 or −1)."""
+    if np.ndim(value) == 0:
+        return float(value)
+    return float(np.asarray(value)[index])
+
 
 @dataclass(frozen=True, slots=True)
 class BlackScholesOperator:
-    """Coefficients of ``L`` for one discount rate ``ρ``."""
+    """Coefficients of ``L`` for a drift ``ν`` and a discount rate ``ρ``.
+
+    ``nu`` and ``rho`` are scalars or arrays over the **whole** grid (boundary nodes
+    included); only interior values enter the tridiagonal operator.
+    """
 
     sigma: float
-    nu: float
-    rho: float
+    nu: Coefficient
+    rho: Coefficient
     dx: float
+    upwind: bool = False
+    """Use upwind convection at the nodes whose Péclet number exceeds 1."""
 
     @property
-    def coefficients(self) -> tuple[float, float, float]:
-        """``(a, b, c)``."""
+    def coefficients(self) -> tuple[Coefficient, Coefficient, Coefficient]:
+        """``(a, b, c)`` on the interior nodes (scalars for constant coefficients)."""
         d = self.sigma**2 / (2.0 * self.dx**2)
-        conv = self.nu / (2.0 * self.dx)
-        return d - conv, -2.0 * d - self.rho, d + conv
+        nu = _interior(self.nu)
+        rho = _interior(self.rho)
+        conv = nu / (2.0 * self.dx)
+        a, b, c = d - conv, -2.0 * d - rho, d + conv
+        if not self.upwind or self.peclet <= 1.0:
+            return a, b, c
+        nu_arr = np.broadcast_to(nu, np.shape(a) if np.ndim(a) else (1,))
+        up = np.abs(nu_arr) * self.dx / self.sigma**2 > 1.0
+        fwd, bwd = up & (nu_arr > 0.0), up & (nu_arr < 0.0)
+        flux = np.abs(nu_arr) / self.dx
+        a_u = np.where(bwd, d + flux, np.where(fwd, d, a))
+        c_u = np.where(fwd, d + flux, np.where(bwd, d, c))
+        b_u = np.where(up, -2.0 * d - flux - rho, b)
+        return a_u, b_u, c_u
 
     @property
     def peclet(self) -> float:
-        """Cell Péclet number ``|ν|Δx/σ²``."""
-        return abs(self.nu) * self.dx / self.sigma**2
+        """Largest cell Péclet number ``|ν|Δx/σ²`` (before any upwinding)."""
+        return float(np.max(np.abs(self.nu))) * self.dx / self.sigma**2
+
+    def boundary_rho(self, index: int) -> float:
+        """Discount rate at the boundary node ``index`` (0 or −1)."""
+        return _end(self.rho, index)
 
     def apply(self, u: FloatArray) -> FloatArray:
         """``(L u)`` on interior nodes (length ``len(u) − 2``)."""
         a, b, c = self.coefficients
-        return a * u[:-2] + b * u[1:-1] + c * u[2:]
+        out: FloatArray = a * u[:-2] + b * u[1:-1] + c * u[2:]
+        return out
+
+    def _bands(
+        self, dtau: float, theta: float, m: int
+    ) -> tuple[FloatArray, FloatArray, FloatArray]:
+        """Sub-diagonal, diagonal and super-diagonal of ``I − θΔτL`` (length ``m``)."""
+        a, b, c = self.coefficients
+        lo = np.broadcast_to(-theta * dtau * a, (m,))
+        diag = np.broadcast_to(1.0 - theta * dtau * b, (m,))
+        up = np.broadcast_to(-theta * dtau * c, (m,))
+        return lo, diag, up
 
     def theta_step(
         self,
@@ -63,17 +127,17 @@ class BlackScholesOperator:
         upper: float,
     ) -> FloatArray:
         """Advance ``u`` by ``dtau`` with Dirichlet values ``lower`` and ``upper``."""
-        a, b, c = self.coefficients
         m = len(u_old) - 2
         rhs = u_old[1:-1] + (1.0 - theta) * dtau * self.apply(u_old)
-        lo_i, up_i = -theta * dtau * a, -theta * dtau * c
-        rhs[0] -= lo_i * lower
-        rhs[-1] -= up_i * upper
+        lo_i, diag, up_i = self._bands(dtau, theta, m)
+        rhs[0] -= lo_i[0] * lower
+        rhs[-1] -= up_i[-1] * upper
         bands = np.empty((3, m))
-        bands[0, 1:] = up_i
+        # solve_banded layout: bands[0, j] = A[j-1, j], bands[2, j] = A[j+1, j]
+        bands[0, 1:] = up_i[:-1]
         bands[0, 0] = 0.0
-        bands[1, :] = 1.0 - theta * dtau * b
-        bands[2, :-1] = lo_i
+        bands[1, :] = diag
+        bands[2, :-1] = lo_i[1:]
         bands[2, -1] = 0.0
         interior = solve_banded((1, 1), bands, rhs, check_finite=False)
         out = np.empty_like(u_old)
@@ -90,8 +154,8 @@ class BlackScholesOperator:
         boundary nodes are advanced with their own ODE ``u_τ = −ρu + s``
         (implicit), consistent with the asymptotic boundary conditions.
         """
-        lower = (u_old[0] + dtau * source[0]) / (1.0 + dtau * self.rho)
-        upper = (u_old[-1] + dtau * source[-1]) / (1.0 + dtau * self.rho)
+        lower = (u_old[0] + dtau * source[0]) / (1.0 + dtau * self.boundary_rho(0))
+        upper = (u_old[-1] + dtau * source[-1]) / (1.0 + dtau * self.boundary_rho(-1))
         inf = np.full(u_old.shape, np.inf)
         out, _ = self.penalized_theta_step(u_old, dtau, theta, lower, upper, source, -inf, inf)
         return out
@@ -126,21 +190,20 @@ class BlackScholesOperator:
         coincide are pinned to that value. Returns the solution and the number of
         iterations. ``floor``/``cap`` may contain ``∓inf`` (no obstacle).
         """
-        a, b, c = self.coefficients
         m = len(u_old) - 2
         rhs0 = u_old[1:-1] + (1.0 - theta) * dtau * self.apply(u_old) + dtau * source[1:-1]
-        lo_i, up_i = -theta * dtau * a, -theta * dtau * c
-        rhs0[0] -= lo_i * lower
-        rhs0[-1] -= up_i * upper
-        diag0 = np.full(m, 1.0 - theta * dtau * b)
+        lo_i, diag_b, up_i = self._bands(dtau, theta, m)
+        rhs0[0] -= lo_i[0] * lower
+        rhs0[-1] -= up_i[-1] * upper
+        diag0 = np.array(diag_b)
         lo_obs, hi_obs = floor[1:-1], np.maximum(cap[1:-1], floor[1:-1])
         big = 1.0 / tol
 
         def solve(diag: FloatArray, rhs: FloatArray) -> FloatArray:
             bands = np.zeros((3, m))
-            bands[0, 1:] = up_i
+            bands[0, 1:] = up_i[:-1]
             bands[1, :] = diag
-            bands[2, :-1] = lo_i
+            bands[2, :-1] = lo_i[1:]
             out: FloatArray = solve_banded((1, 1), bands, rhs, check_finite=False)
             return out
 

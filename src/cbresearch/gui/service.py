@@ -25,6 +25,7 @@ from cbresearch.market import MarketData
 from cbresearch.pricing.base import PricingResult
 from cbresearch.pricing.black_scholes import BlackScholesApproximation
 from cbresearch.pricing.bond import bond_floor, macaulay_duration, put_adjusted_bond_floor
+from cbresearch.pricing.credit import HazardModel, HazardPDEPricer, RecoveryBasis
 from cbresearch.pricing.policy import CallTreatment
 from cbresearch.pricing.trees import CRRPricer, Discounting, TrinomialPricer
 from cbresearch.pricing.tsiveriotis_fernandes import (
@@ -123,10 +124,12 @@ class Model(StrEnum):
     TF_BINOMIAL = "TF binomial"
     TF_TRINOMIAL = "TF trinomial"
     TF_PDE = "TF PDE (Crank–Nicolson)"
+    HAZARD_PDE = "Hedge model PDE (AFV, Poisson default)"
 
 
 TREE_MODELS = frozenset({Model.CRR, Model.TRINOMIAL, Model.TF_BINOMIAL, Model.TF_TRINOMIAL})
 TF_MODELS = frozenset({Model.TF_BINOMIAL, Model.TF_TRINOMIAL, Model.TF_PDE})
+PDE_MODELS = frozenset({Model.TF_PDE, Model.HAZARD_PDE})
 #: Discounting schemes available for the single-factor trees (TF has its own models).
 SINGLE_FACTOR_DISCOUNTING = (Discounting.RISK_FREE, Discounting.RISKY, Discounting.BLENDED)
 
@@ -143,6 +146,19 @@ class ModelSpec:
     n_space: int = 800
     n_time: int = 500
     constraints: ConstraintMethod = ConstraintMethod.IMPLICIT
+    eta: float = 0.0
+    recovery: float = 0.0
+    recovery_basis: RecoveryBasis = RecoveryBasis.FACE
+    alpha: float = 0.0
+
+    def hazard_model(self) -> HazardModel:
+        """Default assumptions of the hedge model (``p0`` implied from the spread)."""
+        return HazardModel(
+            eta=self.eta,
+            recovery=self.recovery,
+            recovery_basis=self.recovery_basis,
+            alpha=self.alpha,
+        )
 
     def settings(self) -> list[tuple[str, str]]:
         """Return the settings relevant to the chosen model, for display."""
@@ -154,11 +170,16 @@ class ModelSpec:
             rows.append(("Discounting", self.discounting.value))
         if self.model in TF_MODELS:
             rows.append(("Call treatment (TF)", self.call_treatment.value))
+        if self.model in PDE_MODELS:
+            rows += [("Space nodes", str(self.n_space)), ("Time steps", str(self.n_time))]
         if self.model is Model.TF_PDE:
+            rows.append(("Constraints", self.constraints.value))
+        if self.model is Model.HAZARD_PDE:
             rows += [
-                ("Space nodes", str(self.n_space)),
-                ("Time steps", str(self.n_time)),
-                ("Constraints", self.constraints.value),
+                ("Share jump on default η", f"{self.eta:g}"),
+                ("Recovery R", f"{self.recovery:.0%}"),
+                ("Recovery basis", self.recovery_basis.value),
+                ("Hazard exponent α", f"{self.alpha:g}"),
             ]
         return rows
 
@@ -166,7 +187,9 @@ class ModelSpec:
 # ------------------------------------------------------------------------ pricing
 
 
-def _pde(spec: ModelSpec) -> TFPDEPricer:
+def _pde(spec: ModelSpec) -> TFPDEPricer | HazardPDEPricer:
+    if spec.model is Model.HAZARD_PDE:
+        return HazardPDEPricer(spec.n_space, spec.n_time, model=spec.hazard_model())
     return TFPDEPricer(
         spec.n_space,
         spec.n_time,
@@ -209,7 +232,7 @@ def greeks(bond: ConvertibleBond, market: MarketData, spec: ModelSpec) -> Greeks
     if m is Model.TF_CLOSED_FORM:
         fine = BumpSizes(spot=1e-3, vol=1e-4, rate=1e-5, credit=1e-5)
         return bump_greeks(TFEuropeanClosedForm(), bond, market, fine)
-    if m is Model.TF_PDE:
+    if m in PDE_MODELS:
         return pde_greeks(bond, market, _pde(spec))
     kind = "binomial" if m in (Model.CRR, Model.TF_BINOMIAL) else "trinomial"
     discounting = "tf" if m in TF_MODELS else spec.discounting.value
@@ -291,6 +314,11 @@ class Valuation:
             ("Conversion price F/κ", f"{b.conversion_price:.4f}"),
             ("Maturity conversion strike", f"{b.maturity_conversion_strike:.4f}"),
             ("Risky rate y = r + r_c", f"{m.risky_rate:.2%}"),
+            *(
+                [("Hazard rate p0 = r_c/(1 − R)", f"{self.spec.hazard_model().base_hazard(m):.2%}")]
+                if self.spec.model is Model.HAZARD_PDE
+                else []
+            ),
             ("Bond floor duration", f"{macaulay_duration(b, m.risky_rate):.3f} years"),
         ]
         contract = [

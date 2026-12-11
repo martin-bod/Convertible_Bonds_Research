@@ -1,6 +1,6 @@
 # Theory notes
 
-These notes state the mathematics implemented in `cbresearch` Version 1, with the
+These notes state the mathematics implemented in `cbresearch`, with the
 conventions, the numerical schemes, and the known limitations. Each note points to
 the module that implements it. The code docstrings repeat the key formulas, so the
 two can be checked against each other.
@@ -16,6 +16,7 @@ two can be checked against each other.
 | 6 | [TF PDE and Crank–Nicolson](06_tf_pde_crank_nicolson.md) | `pricing/tsiveriotis_fernandes/tf_pde.py`, `pricing/finite_difference/` |
 | 7 | [Greeks](07_greeks.md) | `risk/greeks.py` |
 | 8 | [Convergence and validation](08_convergence_and_validation.md) | `analytics/convergence.py`, `scripts/convergence_report.py` |
+| 9 | [Poisson default: the AFV hedge model](09_hazard_rate.md) | `pricing/credit/`, `pricing/finite_difference/operators.py` |
 
 ## Three quantities that must not be confused
 
@@ -41,6 +42,10 @@ $C + E = V$.
   2003, used for the benchmark.)
 * Tsiveriotis, K. and Fernandes, C. (1998). *Valuing Convertible Bonds with Credit
   Risk*. Journal of Fixed Income 8(2), 95–102.
+* Takahashi, A., Kobayashi, T. and Nakagawa, N. (2001). *Pricing Convertible Bonds
+  with Default Risk*. Journal of Fixed Income 11, 20–29.
+* Muromachi, Y. (1999). *The Growing Recognition of Credit Risk in Corporate and
+  Financial Bond Markets*. NLI Research Institute, Paper 126. (Hazard rate $p(S)$.)
 * Goldman Sachs (1994). *Valuing Convertible Bonds as Derivatives*. Quantitative
   Strategies Research Notes.
 * Cox, J. C., Ross, S. A. and Rubinstein, M. (1979). *Option Pricing: A Simplified

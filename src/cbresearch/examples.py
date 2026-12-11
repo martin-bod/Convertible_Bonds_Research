@@ -102,3 +102,19 @@ AFV_TF_EXPLICIT = {
     3200: 123.99433,
     6400: 123.98531,
 }
+#: Table 2, hedge model (Poisson default, p = 0.02, R = 0), partial default η = 0.
+AFV_HEDGE_PARTIAL = {
+    200: 124.9158,
+    400: 124.9175,
+    800: 124.9178,
+    1600: 124.9178,
+    3200: 124.9178,
+}
+#: Table 2, hedge model (Poisson default, p = 0.02, R = 0), total default η = 1.
+AFV_HEDGE_TOTAL = {
+    200: 122.7341,
+    400: 122.7333,
+    800: 122.7325,
+    1600: 122.7319,
+    3200: 122.7316,
+}

@@ -25,6 +25,7 @@ from matplotlib.figure import Figure
 
 from cbresearch.gui.service import (
     GREEKS_INFO,
+    PDE_MODELS,
     PRESETS,
     SINGLE_FACTOR_DISCOUNTING,
     TF_MODELS,
@@ -41,6 +42,7 @@ from cbresearch.gui.service import (
     profile_spots,
     value,
 )
+from cbresearch.pricing.credit import RecoveryBasis
 from cbresearch.pricing.policy import CallTreatment
 from cbresearch.pricing.trees import Discounting
 from cbresearch.pricing.tsiveriotis_fernandes import ConstraintMethod
@@ -55,6 +57,7 @@ ENGINE = {
     Model.TF_BINOMIAL: "Pelsser–Vorst tree (Δ, Γ, Θ) and central bumps",
     Model.TF_TRINOMIAL: "Pelsser–Vorst tree (Δ, Γ, Θ) and central bumps",
     Model.TF_PDE: "PDE grid (Δ, Γ, Θ) and frozen-grid bumps",
+    Model.HAZARD_PDE: "PDE grid (Δ, Γ, Θ) and frozen-grid bumps",
 }
 
 
@@ -85,6 +88,11 @@ CALL_FIELDS = (
     Field("call_trigger", "Soft-call trigger", "% conv. price", percent=True),
 )
 PUT_FIELDS = (Field("put_date", "Put date", "years"), Field("put_price", "Put price (clean)"))
+HAZARD_FIELDS = (
+    Field("eta", "Share jump on default η", "0–1"),
+    Field("recovery", "Recovery R", "%", percent=True),
+    Field("alpha", "Hazard exponent α", "p ∝ S^α"),
+)
 MARKET_FIELDS = (
     Field("spot", "Spot S"),
     Field("volatility", "Volatility σ", "%", percent=True),
@@ -226,8 +234,13 @@ class PricerApp:
         self.cons_box = self._combo(
             model, 6, "constraints", "PDE constraints", [c.value for c in ConstraintMethod]
         )
-        self._check(model, 7, "smoothing", "Smooth the last tree step", None)
-        self._check(model, 8, "profiles", "Greek profiles against S", None)
+        for i, f in enumerate(HAZARD_FIELDS):
+            self._entry(model, 7 + i, f)
+        self.basis_box = self._combo(
+            model, 10, "recovery_basis", "Recovery basis", [b.value for b in RecoveryBasis]
+        )
+        self._check(model, 11, "smoothing", "Smooth the last tree step", None)
+        self._check(model, 12, "profiles", "Greek profiles against S", None)
         self.flags["smoothing"].set(True)
         self.flags["profiles"].set(True)
         self.vars["n_steps"].set("1000")
@@ -237,9 +250,13 @@ class PricerApp:
         self.vars["discounting"].set(defaults.discounting.value)
         self.vars["n_space"].set("800")
         self.vars["n_time"].set("500")
+        self.vars["eta"].set(f"{defaults.eta:g}")
+        self.vars["recovery"].set(f"{defaults.recovery * 100:g}")
+        self.vars["alpha"].set(f"{defaults.alpha:g}")
+        self.vars["recovery_basis"].set(defaults.recovery_basis.value)
 
         buttons = ttk.Frame(model)
-        buttons.grid(row=9, column=0, columnspan=3, sticky="ew", pady=(10, 0))
+        buttons.grid(row=13, column=0, columnspan=3, sticky="ew", pady=(10, 0))
         buttons.columnconfigure(0, weight=1)
         buttons.columnconfigure(1, weight=1)
         self.price_btn = ttk.Button(buttons, text="Price", command=self._on_price)
@@ -380,11 +397,23 @@ class PricerApp:
             discounting=Discounting(self.vars["discounting"].get()),
             smoothing=self.flags["smoothing"].get(),
             call_treatment=CallTreatment(self.vars["call_treatment"].get()),
-            n_space=self._int("n_space", "PDE space nodes") if model is Model.TF_PDE else 800,
-            n_time=self._int("n_time", "PDE time steps") if model is Model.TF_PDE else 500,
+            n_space=self._int("n_space", "PDE space nodes") if model in PDE_MODELS else 800,
+            n_time=self._int("n_time", "PDE time steps") if model in PDE_MODELS else 500,
             constraints=ConstraintMethod(self.vars["constraints"].get()),
+            **self._hazard_inputs(model),
         )
         return contract, market, spec
+
+    def _hazard_inputs(self, model: Model) -> dict[str, Any]:
+        if model is not Model.HAZARD_PDE:
+            return {}
+        f = {x.key: x for x in HAZARD_FIELDS}
+        return {
+            "eta": self._num(f["eta"]),
+            "recovery": self._num(f["recovery"]),
+            "alpha": self._num(f["alpha"]),
+            "recovery_basis": RecoveryBasis(self.vars["recovery_basis"].get()),
+        }
 
     def _on_clause_toggle(self) -> None:
         for flag, group in (("has_call", CALL_FIELDS), ("has_put", PUT_FIELDS)):
@@ -396,8 +425,9 @@ class PricerApp:
         m = Model(self.vars["model"].get())
         on = {
             "n_steps": m in TREE_MODELS,
-            "n_space": m is Model.TF_PDE,
-            "n_time": m is Model.TF_PDE,
+            "n_space": m in PDE_MODELS,
+            "n_time": m in PDE_MODELS,
+            **{f.key: m is Model.HAZARD_PDE for f in HAZARD_FIELDS},
         }
         for key, enabled in on.items():
             self.entries[key].configure(state="normal" if enabled else "disabled")
@@ -406,6 +436,7 @@ class PricerApp:
         )
         self.tf_box.configure(state="readonly" if m in TF_MODELS else "disabled")
         self.cons_box.configure(state="readonly" if m is Model.TF_PDE else "disabled")
+        self.basis_box.configure(state="readonly" if m is Model.HAZARD_PDE else "disabled")
 
     # ------------------------------------------------------------------ actions
 

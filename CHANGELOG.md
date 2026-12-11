@@ -47,7 +47,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   pricing result with bond floor and TF decomposition, Greeks in tabs with profiles against S.
   The back end (`cbresearch.gui.service`) has no widget code and is unit-tested.
 
+- **Phase 9 — AFV (2003) hedge model** (`cbresearch.pricing.credit`): Poisson default with
+  hazard rate `p(S) = p0 (S/S_ref)^α`, share jump `η` on default, recovery `R` of the face
+  (one LCP) or of the bond component (coupled B/C system, AFV algorithm A.2). `p0` is implied
+  from the market spread, `p0 = r_c/(1 − R)`, unless given. `HazardPDEPricer` reuses the
+  Crank–Nicolson/Rannacher/penalty machinery of the TF PDE; `pde_greeks` accepts it.
+- Reproduction of AFV (2003) Table 2 for the hedge model: partial default 124.9180 vs 124.9178
+  (6400 × 6400), total default 122.7313 (Richardson 3200/6400) vs 122.7316.
+- Theory note `docs/theory/09_hazard_rate.md`, notebook `notebooks/08_credit_models/`,
+  hedge model in the GUI (η, R, recovery basis, α), 42 new frozen regression values.
+
 ### Changed
+- `BlackScholesOperator` accepts a drift and a discount rate per grid node, with optional
+  upwind convection at the nodes whose Péclet number exceeds 1. Scalars give exactly the
+  previous results (all frozen values unchanged).
+- Grid construction, cell-averaged maturity values and exercise obstacles moved from
+  `tf_pde.py` to `pricing/finite_difference/contract.py`, shared by both PDE pricers.
 - **Coupon dates**: before maturity, rights are exercised ex-coupon and the coupon is added after
   the exercise decision, V(t⁻) = V(t⁺) + K (AFV eq. 6.4). Previously an issuer could call an
   instant before a coupon to avoid paying it, which lowered the AFV benchmark by about 1.5.

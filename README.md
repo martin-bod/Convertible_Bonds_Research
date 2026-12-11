@@ -15,6 +15,12 @@ mathematical correctness, numerical stability, convergence and reproducibility.
 | 6 | Tsiveriotis–Fernandes PDE (Crank–Nicolson) | `cbresearch.pricing.tsiveriotis_fernandes` |
 | 7 | Greeks: Delta, Gamma, Vega, Theta, Rho (+ credit-spread sensitivity) | `cbresearch.risk` |
 
+## Credit models — Version 2
+
+| # | Model | Module |
+|---|-------|--------|
+| 8 | AFV (2003) hedge model: Poisson default, share jump η, recovery R of the face or of the bond component, hazard rate p(S) = p0 (S/S_ref)^α | `cbresearch.pricing.credit` |
+
 ### Three quantities that must not be confused
 
 * **Bond floor B** — present value, at the risky rate r + r_c, of *all* contractual cash flows
@@ -60,8 +66,9 @@ pytest -m slow            # convergence and cross-model validation
 
 Besides analytic anchors (Black–Scholes limits, the TF European closed form), the test suite
 reproduces the benchmark of Ayache, Forsyth and Vetzal (2003), *The Valuation of Convertible
-Bonds With Credit Risk*, Tables 2-4: no-default value 125.9529 and TF value 123.9705.
-148 frozen values (`tests/regression/golden_values.json`) guard every engine against any
+Bonds With Credit Risk*, Tables 2-4: no-default value 125.9529, TF value 123.9705, and the
+hedge model with partial default (124.9178) and total default (122.7316).
+190 frozen values (`tests/regression/golden_values.json`) guard every engine against any
 unintended change.
 
 The full convergence study (observed orders, AFV comparison, Greeks across engines) is in
@@ -80,7 +87,8 @@ cbresearch-gui            # or: python -m cbresearch.gui
 ```
 
 Enter the contract (coupons, call, put, conversion style) and the market, choose a model
-(Black–Scholes approximation, TF closed form, CRR, trinomial, TF trees, TF PDE) and press
+(Black–Scholes approximation, TF closed form, CRR, trinomial, TF trees, TF PDE, AFV hedge
+model) and press
 **Price**: the bottom-left panel shows the price, bond floor, TF cash and equity components,
 premiums and all inputs. **Greeks** then fills the bottom-right panel, one tab per Greek with
 its profile against the share price. Examples (canonical contracts, AFV benchmark) can be
@@ -90,10 +98,10 @@ loaded from the *Example* list.
 
 * [`docs/theory/`](docs/theory/index.md): one note per model (conventions, bond floor,
   Black–Scholes approximation, CRR, trinomial, Tsiveriotis–Fernandes, TF PDE, Greeks,
-  convergence).
+  convergence, AFV hedge model).
 * `notebooks/00_introduction/00_model_comparison.ipynb`: all models side by side, and why their
   prices differ (contract features, credit treatment, numerical error).
-* `notebooks/01_*` to `notebooks/06_*`: one notebook per model. They only call the library and
+* `notebooks/01_*` to `notebooks/06_*` and `notebooks/08_credit_models/`: one notebook per model. They only call the library and
   use the canonical contracts of `cbresearch.examples`. Install the extras with
   `pip install -e ".[notebooks]"`.
 

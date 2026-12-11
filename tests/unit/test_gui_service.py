@@ -115,6 +115,22 @@ def test_greek_rows_and_profile() -> None:
     assert deltas == sorted(deltas)  # delta increases with S
 
 
+def test_hazard_model_dispatch_and_display() -> None:
+    from cbresearch.pricing.credit import HazardModel, HazardPDEPricer
+
+    spec = ModelSpec(model=Model.HAZARD_PDE, eta=1.0, recovery=0.4, alpha=-1.2, **FAST)
+    expected = HazardPDEPricer(
+        spec.n_space, spec.n_time, model=HazardModel(eta=1.0, recovery=0.4, alpha=-1.2)
+    ).price(ex.CALLABLE, ex.MARKET)
+    v = value(ex.CALLABLE, ex.MARKET, spec)
+    assert v.result.price == expected.price
+    sections = dict(v.sections())
+    settings = dict(sections["Model"])
+    assert settings["Recovery R"] == "40%"
+    assert "Constraints" not in settings
+    assert ("Hazard rate p0 = r_c/(1 − R)", "5.00%") in sections["Market metrics"]
+
+
 def test_spec_settings_only_list_relevant_fields() -> None:
     tree = dict(ModelSpec(model=Model.CRR).settings())
     assert "Discounting" in tree

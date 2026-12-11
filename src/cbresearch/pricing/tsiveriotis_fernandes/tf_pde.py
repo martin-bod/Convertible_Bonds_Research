@@ -72,11 +72,16 @@ from cbresearch.instruments.convertible import ConvertibleBond
 from cbresearch.market.market_data import MarketData
 from cbresearch.pricing.base import PricingResult
 from cbresearch.pricing.bond.bond_floor import bond_floor
+from cbresearch.pricing.finite_difference.contract import (
+    build_contract_grid,
+    cell_averaged_maturity_values,
+    conversion_cash,
+    exercise_obstacles,
+)
 from cbresearch.pricing.finite_difference.grid import LogSpaceGrid
 from cbresearch.pricing.finite_difference.operators import BlackScholesOperator
 from cbresearch.pricing.policy import CallTreatment, apply_exercise_policy
 from cbresearch.pricing.time_grid import (
-    ContractTerms,
     build_contract_terms,
     event_aligned_times,
     event_times,
@@ -108,55 +113,6 @@ class PDESolution:
     def cash_component(self) -> float:
         """Cash component at ``S0``."""
         return float(self.cash[self.grid.spot_index])
-
-
-def _relevant_levels(bond: ConvertibleBond) -> list[float]:
-    kappa = bond.conversion_ratio
-    levels = [bond.maturity_conversion_strike]
-    for p in bond.calls.periods:
-        levels.append(p.price / kappa)
-        if p.trigger is not None:
-            levels.append(p.trigger * bond.conversion_price)
-    levels += [p.price / kappa for p in bond.puts.periods]
-    return [lv for lv in levels if lv > 0.0]
-
-
-def _cell_averaged_maturity_values(
-    grid: LogSpaceGrid, bond: ConvertibleBond, terms: ContractTerms
-) -> tuple[FloatArray, FloatArray] | None:
-    r"""Maturity values ``(V, C)`` averaged over the cells ``[x_j ± Δx/2]``.
-
-    With ``k = ln K`` (conversion strike) and ``f_j`` the fraction of cell ``j``
-    above ``k``:
-
-    .. math::
-
-        C_j = R_c (1 - f_j) + c_{conv} f_j, \qquad
-        E_j = \frac{\kappa}{Δx} \int_{\max(k, x_j - Δx/2)}^{x_j + Δx/2} e^x \, dx.
-
-    Returns ``None`` when a call or put is active at maturity or conversion is not
-    allowed there (the plain nodal values are then used).
-    """
-    N = terms.n_steps
-    if (
-        not terms.can_convert[N]
-        or np.isfinite(terms.call_price[N])
-        or np.isfinite(terms.put_price[N])
-    ):
-        return None
-    redeem = bond.redemption_amount + float(terms.coupon[N])
-    conv_cash = float(terms.accrued[N]) if bond.accrued_on_conversion else 0.0
-    strike = (redeem - conv_cash) / bond.conversion_ratio
-    if strike <= 0.0:
-        return None
-    k = math.log(strike)
-    h = grid.dx
-    lo, hi = grid.x - 0.5 * h, grid.x + 0.5 * h
-    frac = np.clip((hi - k) / h, 0.0, 1.0)
-    cash = redeem * (1.0 - frac) + conv_cash * frac
-    start = np.minimum(np.maximum(k, lo), hi)
-    equity = bond.conversion_ratio * (np.exp(hi) - np.exp(start)) / h
-    return cash + equity, cash
 
 
 class ConstraintMethod(StrEnum):
@@ -224,14 +180,7 @@ class TFPDEPricer:
 
     def build_grid(self, bond: ConvertibleBond, market: MarketData) -> LogSpaceGrid:
         """Spatial grid for ``bond`` (see module docstring)."""
-        hw = self.width * market.volatility * math.sqrt(bond.maturity)
-        x0 = math.log(market.spot)
-        logs = [math.log(lv) for lv in _relevant_levels(bond)]
-        x_min = min(x0, *logs) - hw
-        x_max = max(x0, *logs) + hw
-        # keep the base resolution: n_space nodes over the base width 2·hw
-        n_nodes = max(5, round(self.n_space * (x_max - x_min) / (2.0 * hw)))
-        return LogSpaceGrid.build(market.spot, n_nodes, x_min, x_max)
+        return build_contract_grid(bond, market, self.n_space, self.width)
 
     def solve(
         self, bond: ConvertibleBond, market: MarketData, grid: LogSpaceGrid | None = None
@@ -261,7 +210,7 @@ class TFPDEPricer:
                 hold_c,
                 S,
                 conversion_ratio=kappa,
-                conversion_cash=float(terms.accrued[n]) if bond.accrued_on_conversion else 0.0,
+                conversion_cash=conversion_cash(bond, terms, n),
                 can_convert=bool(terms.can_convert[n]),
                 call_price=float(terms.call_price[n]),
                 call_trigger=float(terms.call_trigger[n]),
@@ -270,26 +219,8 @@ class TFPDEPricer:
             )
             return res.value, res.cash
 
-        def obstacles(n: int) -> tuple[FloatArray, FloatArray]:
-            """Lower and upper obstacles of the total value at time level ``n``."""
-            conv = kappa * S + (float(terms.accrued[n]) if bond.accrued_on_conversion else 0.0)
-            floor = np.full(S.shape, -np.inf)
-            if terms.can_convert[n]:
-                floor = conv.copy()
-            if np.isfinite(terms.put_price[n]):
-                floor = np.maximum(floor, terms.put_price[n])
-            cap = np.full(S.shape, np.inf)
-            if np.isfinite(terms.call_price[n]):
-                level = np.full(S.shape, terms.call_price[n])
-                if terms.can_convert[n]:
-                    level = np.maximum(level, conv)
-                cap = np.where(terms.call_trigger[n] <= S, level, np.inf)
-            return floor, cap
-
         N = terms.n_steps
-        averaged = (
-            _cell_averaged_maturity_values(grid, bond, terms) if self.cell_averaging else None
-        )
+        averaged = cell_averaged_maturity_values(grid, bond, terms) if self.cell_averaging else None
         if averaged is None:
             redeem = np.full(S.shape, bond.redemption_amount + terms.coupon[N])
             V, C = policy(redeem, redeem.copy(), N)
@@ -327,7 +258,7 @@ class TFPDEPricer:
                     if k < len(sub) - 1:
                         v_sub = op_e.theta_step_with_source(v_sub, h, th, source)
                     else:
-                        floor, cap = obstacles(n)
+                        floor, cap = exercise_obstacles(bond, terms, n, S)
                         v_sub, iters = op_e.penalized_theta_step(
                             v_sub, h, th, v_lo, v_hi, source, floor, cap
                         )

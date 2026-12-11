@@ -200,10 +200,19 @@ def pde_greeks(
     pricer: "object | None" = None,
     sizes: BumpSizes | None = None,
 ) -> Greeks:
-    """Grid Delta/Gamma and frozen-grid Vega, Rho, credit Rho and Theta for the TF PDE."""
+    """Grid Delta/Gamma and frozen-grid Vega, Rho, credit Rho and Theta for a PDE pricer.
+
+    ``pricer`` is a :class:`~cbresearch.pricing.tsiveriotis_fernandes.TFPDEPricer`
+    (the default) or a :class:`~cbresearch.pricing.credit.HazardPDEPricer`. For the
+    hazard model, ``credit_rho`` moves the hazard rate implied from the spread,
+    ``p0 = r_c/(1 − R)``; it is 0 when the model fixes ``p0``.
+    """
+    from cbresearch.pricing.credit.hazard_pde import HazardPDEPricer
     from cbresearch.pricing.tsiveriotis_fernandes.tf_pde import TFPDEPricer
 
-    p = pricer if isinstance(pricer, TFPDEPricer) else TFPDEPricer()
+    p: TFPDEPricer | HazardPDEPricer = (
+        pricer if isinstance(pricer, TFPDEPricer | HazardPDEPricer) else TFPDEPricer()
+    )
     h = sizes or BumpSizes()
     grid = p.build_grid(bond, market)
 

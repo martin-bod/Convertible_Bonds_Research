@@ -18,6 +18,7 @@ from cbresearch import examples as ex
 from cbresearch.instruments import ConvertibleBond
 from cbresearch.market import MarketData
 from cbresearch.pricing.black_scholes import BlackScholesApproximation
+from cbresearch.pricing.credit import HazardModel, HazardPDEPricer
 from cbresearch.pricing.trees import CRRPricer, Discounting, TrinomialPricer
 from cbresearch.pricing.tsiveriotis_fernandes import (
     TFBinomialPricer,
@@ -54,6 +55,14 @@ ENGINES: dict[str, Engine] = {
     "tf_binomial_cash_call": _price(TFBinomialPricer(N_TREE, call_treatment="cash")),
     "tf_pde_implicit": _price(TFPDEPricer(*PDE_GRID)),
     "tf_pde_projection": _price(TFPDEPricer(*PDE_GRID, constraints="projection")),
+    "hazard_partial": _price(HazardPDEPricer(*PDE_GRID, model=HazardModel(eta=0.0))),
+    "hazard_total": _price(HazardPDEPricer(*PDE_GRID, model=HazardModel(eta=1.0))),
+    "hazard_bond_recovery_alpha": _price(
+        HazardPDEPricer(
+            *PDE_GRID,
+            model=HazardModel(eta=0.5, recovery=0.4, recovery_basis="bond_component", alpha=-1.2),
+        )
+    ),
 }
 
 
@@ -76,6 +85,11 @@ def compute() -> dict[str, float]:
             ex.CALLABLE, ex.MARKET, kind="trinomial", n_steps=N_TREE
         ),
         "callable/market/greeks_tf_pde": pde_greeks(ex.CALLABLE, ex.MARKET, TFPDEPricer(*PDE_GRID)),
+        "callable/market/greeks_hazard_pde": pde_greeks(
+            ex.CALLABLE,
+            ex.MARKET,
+            HazardPDEPricer(*PDE_GRID, model=HazardModel(eta=0.5, recovery=0.4, alpha=-1.2)),
+        ),
     }.items():
         for k, v in dataclasses.asdict(greeks).items():
             out[f"{gname}/{k}"] = float(v)
