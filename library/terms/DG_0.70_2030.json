@@ -1,0 +1,86 @@
+{
+  "id": "DG_0.70_2030",
+  "name": "VINCI 0.70% Cash-Settled Synthetic Convertible Bonds due 2030",
+  "issuer": "VINCI SA",
+  "ticker": "DG.PA",
+  "cik": null,
+  "currency": "EUR",
+  "cusip": null,
+  "isin": null,
+  "rank": "senior unsecured",
+  "credit_rating": "A",
+  "offering": "Institutional placement outside the US; admission to Euronext Access (Paris) intended",
+  "issue_date": "2025-02-18",
+  "maturity_date": "2030-02-18",
+  "denomination": 100000.0,
+  "issue_size": 400000000.0,
+  "issue_price": 1.0,
+  "redemption_price": 1.0,
+  "coupon": {
+    "rate": 0.007,
+    "frequency": 2,
+    "first_payment_date": "2025-08-18",
+    "accrual_start": "2025-02-18",
+    "day_count": "ACT/ACT"
+  },
+  "conversion": {
+    "rate_per_1000": 7.684735,
+    "rate_per_bond": 768.4735,
+    "price": 130.1281,
+    "reference_price": 108.4401,
+    "premium": 0.2,
+    "reference_price_method": "average of daily VWAPs on Euronext Paris, 12-18 February 2025",
+    "free_conversion_start": "2025-02-18",
+    "settlement": "cash only: no shares delivered; cash amount from the average share price over a period after conversion (non-dilutive). VINCI bought cash-settled call options to hedge."
+  },
+  "dividend_protection": {
+    "type": "unknown",
+    "clause": "terms and conditions not read; VINCI pays a significant dividend"
+  },
+  "calls": [],
+  "puts": [],
+  "model_assumptions": [
+    "Contingent conversion is ignored by default (conversion='anytime'); 'free_period' allows conversion only from the free conversion date.",
+    "Net share / cash settlement is valued like physical settlement (same value to the holder).",
+    "Soft-call triggers are applied instantaneously on the share price, not on 20 of 30 trading days.",
+    "Event-driven clauses (cleanup and tax calls, fundamental change put, make-whole) are not modelled.",
+    "Cash settlement of the conversion value is valued like physical settlement.",
+    "No call or put modelled: the terms and conditions could not be read."
+  ],
+  "to_verify": [
+    "calls and puts (issuer soft call, clean-up call, investor put, change of control): terms and conditions not read",
+    "conversion period (free_conversion_start set to the issue date) and cash-settlement averaging period",
+    "dividend_protection: likely an adjustment above a threshold, not read",
+    "coupon.day_count: Actual/Actual (ICMA) assumed, the euro market standard",
+    "credit_rating: A bucket assumed (S&P A- / Moody's A3 from memory); FRED has no euro IG rating index, so the US-dollar A index is a proxy",
+    "rank: senior unsecured assumed",
+    "ISIN: not found"
+  ],
+  "sources": [
+    {
+      "document": "Launch press release, 2025-02-11 (GlobeNewswire copy)",
+      "url": "https://www.manilatimes.net/2025/02/11/tmt-newswire/globenewswire/vinci-launches-an-offering-of-up-to-400-million-cash-settled-synthetic-convertible-bonds/2053481",
+      "file": "launch_pr.htm"
+    },
+    {
+      "document": "Placement press release, 2025-02-11 (Yahoo Finance copy)",
+      "url": "https://finance.yahoo.com/news/vinci-successfully-places-400-million-134300881.html",
+      "file": "placement_pr.htm"
+    },
+    {
+      "document": "Determination of the share reference price, conversion price and ratio, 2025-02-18",
+      "url": "https://www.globenewswire.com/news-release/2025/02/18/3028164/0/en/Determination-of-the-share-reference-price-of-VINCI-s-shares-the-initial-conversion-price-and-the-initial-conversion-ratio-of-the-400-million-cash-settled-synthetic-convertible-bon.html",
+      "file": "determination_pr.htm"
+    },
+    {
+      "document": "AMF regulated information filing, 2025-02-18",
+      "url": "https://echanges.dila.gouv.fr/OPENDATA/AMF/MKW/2025/02/FCMKW119211_20250218.pdf",
+      "file": "amf_2025-02-18.pdf"
+    },
+    {
+      "document": "VINCI investor page of the bonds (terms behind a country selector)",
+      "url": "https://www.vinci.com/en/non-dilutive-cash-settled-convertible-bonds",
+      "file": "vinci_bonds_page.htm"
+    }
+  ]
+}

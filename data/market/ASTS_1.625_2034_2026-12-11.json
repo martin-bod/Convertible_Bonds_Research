@@ -1,0 +1,84 @@
+{
+  "ticker": "ASTS",
+  "as_of": "2026-12-11",
+  "spot": 23.90999984741211,
+  "dividend_yield": 0.0,
+  "historical_vol": 1.0965528882413447,
+  "treasury_yields": {
+    "^IRX": 4.244999885559082,
+    "^FVX": 4.734000205993652,
+    "^TNX": 4.883000373840332
+  },
+  "rate": 0.047413480524312615,
+  "rating": "B",
+  "credit_spread": 0.0417,
+  "credit_source": "FRED BAMLH0A2HYB (2026-12-10)",
+  "option_expiry": "2029-01-19",
+  "options": [
+    {
+      "expiry": "2029-01-19",
+      "strike": 15.0,
+      "bid": 15.45,
+      "ask": 16.5,
+      "implied_vol": 1.0303715259234862
+    },
+    {
+      "expiry": "2029-01-19",
+      "strike": 17.5,
+      "bid": 14.85,
+      "ask": 15.7,
+      "implied_vol": 1.0377908540557372
+    },
+    {
+      "expiry": "2029-01-19",
+      "strike": 20.0,
+      "bid": 13.15,
+      "ask": 15.65,
+      "implied_vol": 1.0158114327441405
+    },
+    {
+      "expiry": "2029-01-19",
+      "strike": 22.5,
+      "bid": 12.75,
+      "ask": 14.35,
+      "implied_vol": 0.9930529245223808
+    },
+    {
+      "expiry": "2029-01-19",
+      "strike": 25.0,
+      "bid": 11.95,
+      "ask": 14.3,
+      "implied_vol": 1.0085911019015463
+    },
+    {
+      "expiry": "2029-01-19",
+      "strike": 30.0,
+      "bid": 11.85,
+      "ask": 12.4,
+      "implied_vol": 1.0098439559649133
+    },
+    {
+      "expiry": "2029-01-19",
+      "strike": 35.0,
+      "bid": 9.75,
+      "ask": 11.7,
+      "implied_vol": 0.965615575976187
+    },
+    {
+      "expiry": "2029-01-19",
+      "strike": 40.0,
+      "bid": 10.0,
+      "ask": 10.65,
+      "implied_vol": 0.9951065061554999
+    },
+    {
+      "expiry": "2029-01-19",
+      "strike": 45.0,
+      "bid": 9.25,
+      "ask": 9.85,
+      "implied_vol": 0.9865607347609175
+    }
+  ],
+  "currency": "USD",
+  "rate_source": "US Treasury yields (Yahoo)"
+}

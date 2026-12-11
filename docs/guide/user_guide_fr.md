@@ -67,7 +67,7 @@ couvreur est `dS/S = (r − q − b) dt + σ dW`. Avec le hedge model, l'action 
 |---|---|---|---|---|
 | **Spot S** | Valeur de conversion κS | Yahoo (clôture) | Idem, ou prix du jour saisi | snapshot, jeu |
 | **Volatilité σ** | Valeur de l'option de conversion. Paramètre dominant. | Implicite des options, **au prix de conversion**, échéance la plus proche de celle de la CB | Vol historique (souvent sous-estimée pour la CB), vol d'émetteurs comparables, ou **vol implicite tirée du prix de la CB** | snapshot, jeu |
-| **Taux sans risque r** | Actualisation, tendance de l'action | Treasuries Yahoo (13 semaines, 5 ans, 10 ans) interpolés à l'échéance | Idem | snapshot, jeu |
+| **Taux sans risque r** | Actualisation, tendance de l'action | USD : Treasuries Yahoo (13 semaines, 5 ans, 10 ans) ; EUR : courbe AAA zone euro de la BCE ; interpolés à l'échéance | Idem | snapshot, jeu |
 | **Rendement du dividende q** | Tendance r − q − b | Dividendes des 12 derniers mois / spot | Idem, corrigé des annonces | snapshot, jeu |
 | **Spread de crédit r_c** | Plancher obligataire, partie cash du TF, intensité de défaut p0 = r_c/(1 − R) | Indice FRED ICE BofA OAS de la catégorie de notation | Obligations classiques de l'émetteur (TRACE), CDS, notation + ajustement, ou **spread implicite tiré du prix de la CB** | snapshot, jeu |
 | **Coût d'emprunt b** | Tendance r − q − b, comme un dividende supplémentaire. N'affecte pas le plancher. | Taux de prêt général, environ 0,25–0,5 % | Prime broker ou IB : souvent 2 à 20 %, **décisif** | jeu seulement (saisie manuelle) |
@@ -189,20 +189,24 @@ implicite, ou l'inverse pour un émetteur sans options.
 appliqué sur toute la vie de l'obligation. Il est modifiable à la main, par exemple pour
 mettre un rendement *anticipé*.
 
+**Protection contre les dividendes** (`dividend_protection.type` du term sheet), appliquée
+quand un snapshot remplit le marché :
+- `full` : le ratio de conversion est relevé à chaque dividende (clause américaine
+  habituelle CR' = CR0 · SP0 / (SP0 − C)) ; le porteur est compensé, on price avec **q = 0** ;
+- `threshold` : seuls les dividendes au-delà de `threshold_yield` sont compensés ; q est
+  plafonné à ce seuil ;
+- `none` ou `unknown` : le rendement complet est utilisé (prudent pour le porteur).
+
 **Ce qui manque** (améliorations prévues) :
 1. **Dividendes discrets aux dates prévues.** Chaque dividende fait chuter l'action de D à
    sa date de détachement. Dans la PDE, cela correspond à la condition
    V(S, t⁻) = V(S − D, t⁺), avec une interpolation sur la grille. Les prévisions viennent
    de l'historique, des annonces, ou de la parité put-call des options. Pour un émetteur
    qui verse peu ou pas de dividende (Amazon), l'effet est nul.
-2. **Protection contre les dividendes.** L'indenture (pour Amazon, la section 14.04(d))
-   prévoit souvent un ajustement du ratio de conversion pour tout
-   dividende au-delà d'un seuil. Avec une protection totale, le porteur est compensé et
-   l'on price avec q limité au seuil. Sans protection, avec le q complet. L'effet est
-   important pour les émetteurs à fort dividende. Il faudra ajouter la clause au term sheet
-   (`dividend_protection`) et l'intégrer au modèle.
+2. **Mécanique exacte de la protection.** L'ajustement est appliqué sous forme de rendement
+   (q = 0 ou plafonné), pas dividende par dividende sur le ratio de conversion.
 
-Pour Amazon, la clause n'a pas encore été lue : elle figure dans `to_verify` du term sheet.
+Pour Amazon, la clause n'a pas encore été lue (`unknown`), mais Amazon ne verse pas de dividende.
 
 ---
 
@@ -211,7 +215,8 @@ Pour Amazon, la clause n'a pas encore été lue : elle figure dans `to_verify` d
 Voir [`library/README.md`](../../library/README.md) (en anglais). En résumé :
 1. Trouver le 8-K de clôture sur EDGAR : l'indenture est l'Exhibit 4.1.
 2. Copier `library/terms/AMZN_0.75_2030.json` et le remplir. Renseigner `rank`
-   (séniorité, qui sert à fixer R) et `credit_rating` (catégorie FRED : AAA, AA, A, BBB,
+   (séniorité, qui sert à fixer R), `currency` (USD ou EUR), `dividend_protection`, les `calls` /
+   `puts` (voir `library/README.md`) et `credit_rating` (catégorie FRED : AAA, AA, A, BBB,
    BB, B). Lister ce qui reste à vérifier dans `to_verify`.
 3. `export SEC_USER_AGENT="Prénom Nom email"` puis `python scripts/fetch_edgar.py <id>`.
 4. Ouvrir CB Pricer Arb : l'obligation apparaît dans le menu. Faire *Download today*,

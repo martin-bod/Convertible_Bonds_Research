@@ -42,6 +42,7 @@ def main() -> int:
             terms.maturity_date,
             rating=terms.raw.get("credit_rating"),
             credit_spread=args.spread,
+            currency=terms.currency,
         )
         saved = snap.save(snapshot_path(terms.id, snap.as_of, MARKET))
         print(f"snapshot saved: {saved.relative_to(ROOT)}")

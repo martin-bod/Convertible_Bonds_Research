@@ -15,9 +15,12 @@ from typing import Any, Literal
 from cbresearch.core.exceptions import ValidationError
 from cbresearch.instruments.convertible import ConvertibleBond
 from cbresearch.instruments.schedule import (
+    CallSchedule,
     ConversionWindow,
     CouponPeriod,
     CouponSchedule,
+    ExercisePeriod,
+    PutSchedule,
     year_fraction,
 )
 
@@ -102,8 +105,38 @@ class TermSheet:
         """Conversion price per share: ``denomination / conversion_rate``."""
         return self.denomination / self.conversion_rate
 
+    @property
+    def currency(self) -> str:
+        """Currency of the notes (``USD`` if not stated)."""
+        return str(self.raw.get("currency", "USD"))
+
+    @property
+    def dividend_protection(self) -> str:
+        """``full``, ``threshold``, ``none`` or ``unknown`` (``dividend_protection.type``)."""
+        dp = self.raw.get("dividend_protection") or {}
+        return str(dp.get("type", "unknown"))
+
+    def priced_dividend_yield(self, dividend_yield: float) -> float:
+        """Dividend yield to use in the share drift, given the dividend protection.
+
+        With **full** protection the conversion rate is raised for every cash
+        dividend, which compensates the holder: the bond is priced with ``q = 0``.
+        With a **threshold** (``dividend_protection.threshold_yield``) only the
+        dividends above it are compensated: ``q`` is capped at the threshold.
+        Otherwise (``none`` or ``unknown``) the full yield is used.
+        """
+        kind = self.dividend_protection
+        if kind == "full":
+            return 0.0
+        if kind == "threshold":
+            threshold = float(self.raw["dividend_protection"]["threshold_yield"])
+            return min(dividend_yield, threshold)
+        return dividend_yield
+
     def coupon_dates(self) -> list[date]:
-        """Every coupon payment date, from the first coupon to maturity."""
+        """Every coupon payment date, from the first coupon to maturity (none if zero)."""
+        if self.coupon_rate == 0.0:
+            return []
         step = 12 // self.coupon_frequency
         dates, d = [], self.first_coupon_date
         while d <= self.maturity_date:
@@ -119,6 +152,12 @@ class TermSheet:
             return face * self.coupon_rate * thirty_360(start, end)
         if self.day_count == "ACT/365F":
             return face * self.coupon_rate * year_fraction(start, end)
+        if self.day_count == "ACT/ACT":
+            # ICMA: full period coupon, prorated by actual days for a short or long
+            # period measured against the regular period ending on ``end``.
+            regular_start = _add_months(end, -12 // self.coupon_frequency)
+            ratio = (end - start).days / (end - regular_start).days
+            return face * self.coupon_rate / self.coupon_frequency * ratio
         raise ValidationError(f"unsupported day count {self.day_count!r}")
 
     def to_bond(
@@ -132,8 +171,10 @@ class TermSheet:
 
         ``conversion="anytime"`` ignores the contingent conversion conditions;
         ``"free_period"`` allows conversion only from the free conversion date.
-        Event-driven clauses (cleanup call, fundamental change put, make-whole)
-        are not modelled.
+        Provisional (soft) and hard calls and fixed-date holder puts are modelled;
+        the soft-call trigger is applied instantaneously, not on 20 of 30 days.
+        Event-driven clauses (cleanup and tax calls, fundamental change put,
+        make-whole) are not modelled.
         """
         if not self.issue_date <= valuation_date < self.maturity_date:
             raise ValidationError("valuation_date must lie in [issue date, maturity)")
@@ -163,8 +204,46 @@ class TermSheet:
             face=face,
             coupons=CouponSchedule(tuple(periods)),
             redemption=self.redemption_price * face,
+            calls=CallSchedule(tuple(self._calls(valuation_date, face))),
+            puts=PutSchedule(tuple(self._puts(valuation_date, face))),
             conversion=window,
         )
+
+    def _calls(self, valuation_date: date, face: float) -> list[ExercisePeriod]:
+        """Return the optional redemptions of type ``provisional`` (soft call) or ``hard``.
+
+        ``cleanup`` and ``tax`` calls are event-driven and skipped.
+        """
+        out = []
+        for call in self.raw.get("calls", []):
+            if call["type"] not in ("provisional", "hard"):
+                continue
+            start, end = date.fromisoformat(call["start"]), date.fromisoformat(call["end"])
+            if end <= valuation_date:
+                continue
+            trigger = call.get("trigger") if call["type"] == "provisional" else None
+            out.append(
+                ExercisePeriod(
+                    max(year_fraction(valuation_date, start), 0.0),
+                    year_fraction(valuation_date, end),
+                    float(call["price"]) * face,
+                    None if trigger is None else float(trigger),
+                )
+            )
+        return out
+
+    def _puts(self, valuation_date: date, face: float) -> list[ExercisePeriod]:
+        """Return the holder puts on fixed dates (``fundamental_change`` puts are skipped)."""
+        out = []
+        for put in self.raw.get("puts", []):
+            if put["type"] != "holder":
+                continue
+            day = date.fromisoformat(put["date"])
+            if day <= valuation_date:
+                continue
+            t = year_fraction(valuation_date, day)
+            out.append(ExercisePeriod(t, t, float(put["price"]) * face))
+        return out
 
 
 def load_terms(bond_id: str | Path, library: Path = LIBRARY) -> TermSheet:
@@ -183,10 +262,12 @@ def load_terms(bond_id: str | Path, library: Path = LIBRARY) -> TermSheet:
         maturity_date=date.fromisoformat(raw["maturity_date"]),
         denomination=denomination,
         coupon_rate=float(coupon["rate"]),
-        coupon_frequency=int(coupon["frequency"]),
-        first_coupon_date=date.fromisoformat(coupon["first_payment_date"]),
-        accrual_start=date.fromisoformat(coupon["accrual_start"]),
-        day_count=coupon["day_count"],
+        coupon_frequency=int(coupon.get("frequency", 2)),
+        first_coupon_date=date.fromisoformat(
+            coupon.get("first_payment_date") or raw["maturity_date"]
+        ),
+        accrual_start=date.fromisoformat(coupon.get("accrual_start") or raw["issue_date"]),
+        day_count=coupon.get("day_count", "30/360"),
         conversion_rate=float(conv["rate_per_1000"]) * denomination / 1000.0,
         free_conversion_start=date.fromisoformat(conv["free_conversion_start"]),
         redemption_price=float(raw.get("redemption_price", 1.0)),

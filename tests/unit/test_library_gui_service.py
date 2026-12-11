@@ -51,7 +51,9 @@ def test_choices_and_terms() -> None:
     assert BOND in choices.values()
     rows = dict(term_rows(load_terms(BOND)))
     assert rows["Conversion price"] == "341.23"
-    assert rows["Ticker"] == "AMZN"
+    assert rows["Ticker / currency"] == "AMZN / USD"
+    mstr = term_rows(load_terms("MSTR_0_2030"))
+    assert ("Put", "holder on 2028-03-01 at 100%") in mstr
 
 
 def test_market_from_snapshot(tmp_path: Path) -> None:

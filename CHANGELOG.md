@@ -26,6 +26,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Convention recovery by seniority (`TermSheet.default_recovery`: 60% senior secured,
   40% senior unsecured, 20% subordinated); CB Pricer Arb starts the hedge model at η = 1
   and this R.
+- Library: AST SpaceMobile 1.625% 2034, Strategy 0% 2030B, Alibaba 0% 2032 and VINCI 0.70%
+  2030 (cash-settled synthetic, EUR) term sheets and market snapshots. Term sheets now
+  model soft (`provisional`) and hard calls and fixed-date holder puts, zero coupons,
+  ACT/ACT ICMA coupons and the dividend protection (`full` → q = 0, `threshold` → capped q).
+- EUR bonds: ECB AAA euro-area curve for the risk-free rate; snapshots without listed
+  options fall back to the historical volatility.
 - User guide `docs/guide/user_guide.md` (English, French copy in `user_guide_fr.md`):
   inputs, sources, calibration, parameter sets, market comparison, dividends, limits.
 - Project scaffolding: packaging (`pyproject.toml`), linting (ruff), static typing (mypy --strict),
@@ -88,6 +94,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Coupon dates**: before maturity, rights are exercised ex-coupon and the coupon is added after
   the exercise decision, V(t⁻) = V(t⁺) + K (AFV eq. 6.4). Previously an issuer could call an
   instant before a coupon to avoid paying it, which lowered the AFV benchmark by about 1.5.
+
+### Fixed
+- Penalty iteration of the PDE obstacle step: a repeated pair of active sets of any period
+  (not only period 2) now stops the iteration. It made the TF PDE fail to converge on
+  Strategy 0% 2030 (σ = 86%, soft call and put) at 1600 × 1000.
 
 ### Known limitations
 - TF trees on **callable bonds with coupons** converge erratically, in O(N^-1/2): the TF

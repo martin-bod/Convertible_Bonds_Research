@@ -1,3 +1,4 @@
+import dataclasses
 from datetime import date
 
 import pytest
@@ -63,3 +64,47 @@ def test_default_recovery_by_seniority() -> None:
     assert default_recovery("junior subordinated") == 0.20
     assert default_recovery(None) == 0.40
     assert load_terms("AMZN_0.75_2030").default_recovery == 0.40
+
+
+def test_library_bonds_build() -> None:
+    day = date(2026, 12, 11)
+    for bond_id in available_terms():
+        bond = load_terms(bond_id).to_bond(day)
+        assert bond.maturity > 0
+        assert bond.conversion_ratio > 0
+
+
+def test_soft_call_and_put_from_the_term_sheet() -> None:
+    terms = load_terms("MSTR_0_2030")
+    day = date(2026, 12, 11)
+    bond = terms.to_bond(day)
+    assert not bond.coupons.periods  # zero coupon
+    (call,) = bond.calls.periods
+    assert call.trigger == 1.3
+    assert call.price == 100.0
+    assert call.start == pytest.approx((date(2027, 3, 5) - day).days / 365)
+    (put,) = bond.puts.periods
+    assert put.start == put.end == pytest.approx((date(2028, 3, 1) - day).days / 365)
+    # after the put date the put disappears; the call window starts at 0
+    later = terms.to_bond(date(2028, 6, 1))
+    assert not later.puts.periods
+    assert later.calls.periods[0].start == 0.0
+
+
+def test_euro_bond_act_act_and_denomination() -> None:
+    terms = load_terms("DG_0.70_2030")
+    assert terms.currency == "EUR"
+    assert terms.conversion_price == pytest.approx(130.1281, abs=1e-3)
+    bond = terms.to_bond(date(2026, 12, 11))
+    assert bond.conversion_ratio == pytest.approx(100 / 130.1281, rel=1e-5)
+    assert all(a == pytest.approx(0.35) for a in bond.coupons.amounts)
+
+
+def test_dividend_protection() -> None:
+    assert load_terms("ASTS_1.625_2034").priced_dividend_yield(0.03) == 0.0
+    assert load_terms("DG_0.70_2030").priced_dividend_yield(0.04) == 0.04
+    terms = load_terms("AMZN_0.75_2030")
+    raw = {**terms.raw, "dividend_protection": {"type": "threshold", "threshold_yield": 0.01}}
+    capped = dataclasses.replace(terms, raw=raw)
+    assert capped.priced_dividend_yield(0.03) == 0.01
+    assert capped.priced_dividend_yield(0.005) == 0.005

@@ -1,0 +1,119 @@
+{
+  "id": "MSTR_0_2030",
+  "name": "Strategy Inc 0% Convertible Senior Notes due 2030 (2030B)",
+  "issuer": "Strategy Inc (formerly MicroStrategy)",
+  "ticker": "MSTR",
+  "cik": "0001050446",
+  "currency": "USD",
+  "cusip": null,
+  "isin": null,
+  "rank": "senior unsecured",
+  "credit_rating": "B",
+  "offering": "Rule 144A, qualified institutional buyers only",
+  "issue_date": "2025-02-21",
+  "maturity_date": "2030-03-01",
+  "denomination": 1000.0,
+  "issue_size": 2000000000.0,
+  "additional_notes_option": 300000000.0,
+  "issue_price": null,
+  "redemption_price": 1.0,
+  "coupon": {
+    "rate": 0.0,
+    "frequency": 2,
+    "first_payment_date": null,
+    "accrual_start": "2025-02-21",
+    "day_count": "30/360",
+    "note": "zero coupon; special interest up to 0.50% only on reporting or legend failures"
+  },
+  "conversion": {
+    "rate_per_1000": 2.3072,
+    "price": 433.43,
+    "reference_price": 321.0514,
+    "premium": 0.35,
+    "max_rate_per_1000": 3.1147,
+    "free_conversion_start": "2029-12-03",
+    "last_conversion": "second scheduled trading day before maturity",
+    "contingent_conversion": {
+      "first_quarter": "2025-Q3",
+      "stock_price_trigger": 1.3,
+      "trading_days": "20 of 30 consecutive trading days ending on the last trading day of the previous quarter",
+      "parity_trigger": 0.98,
+      "parity_trading_days": 5,
+      "other": "specified corporate events; call for redemption"
+    },
+    "settlement": "cash, shares or a combination at the issuer's election (default: physical)"
+  },
+  "dividend_protection": {
+    "type": "full",
+    "clause": "Indenture Section 5.05(A)(iv): conversion rate raised for every cash dividend"
+  },
+  "calls": [
+    {
+      "type": "provisional",
+      "start": "2027-03-05",
+      "end": "2030-01-31",
+      "trigger": 1.3,
+      "price": 1.0,
+      "plus_accrued": true,
+      "condition": "share price above 130% of the conversion price on 20 of 30 trading days and on the day before notice"
+    }
+  ],
+  "puts": [
+    {
+      "type": "holder",
+      "date": "2028-03-01",
+      "price": 1.0,
+      "plus_accrued": true
+    },
+    {
+      "type": "fundamental_change",
+      "price": 1.0,
+      "plus_accrued": true
+    }
+  ],
+  "model_assumptions": [
+    "Contingent conversion is ignored by default (conversion='anytime'); 'free_period' allows conversion only from the free conversion date.",
+    "Net share / cash settlement is valued like physical settlement (same value to the holder).",
+    "Soft-call triggers are applied instantaneously on the share price, not on 20 of 30 trading days.",
+    "Event-driven clauses (cleanup and tax calls, fundamental change put, make-whole) are not modelled.",
+    "The share is a leveraged bitcoin holding: volatility and credit are driven by the bitcoin price."
+  ],
+  "to_verify": [
+    "credit_rating: B bucket assumed (S&P B- issuer rating from memory)",
+    "calls.end: 20th scheduled trading day before maturity, approximated as 2030-01-31",
+    "issue_price and CUSIP: not stated in the documents read"
+  ],
+  "other_series_outstanding_2026-09-30": [
+    "0.625% due 2028-09-15, conversion price 183.19, 1,010m",
+    "0% due 2029-12-01, conversion price 672.40, 1,500m (after the May 2026 repurchase)",
+    "0.625% due 2030-03-15 (2030A), conversion price 149.77, 800m",
+    "0.875% due 2031-03-15, conversion price 232.72, 603.7m",
+    "2.25% due 2032-06-15, conversion price 204.33, 800m"
+  ],
+  "sources": [
+    {
+      "document": "8-K closing, filed 2025-02-24",
+      "accession": "0001193125-25-032800",
+      "url": "https://www.sec.gov/Archives/edgar/data/1050446/000119312525032800/d851880d8k.htm",
+      "file": "8-K_2025-02-24.htm"
+    },
+    {
+      "document": "Exhibit 4.1: Indenture dated 2025-02-21",
+      "accession": "0001193125-25-032800",
+      "url": "https://www.sec.gov/Archives/edgar/data/1050446/000119312525032800/d851880dex41.htm",
+      "file": "ex4-1_indenture.htm"
+    },
+    {
+      "document": "Exhibit 99.2: pricing press release, 2025-02-20",
+      "accession": "0001193125-25-030144",
+      "url": "https://www.sec.gov/Archives/edgar/data/1050446/000119312525030144/d925229dex992.htm",
+      "file": "ex99-2_pricing.htm"
+    },
+    {
+      "document": "10-Q for the quarter ended 2026-09-30 (debt note: all convertible series)",
+      "accession": "0001050446-26-000060",
+      "url": "https://www.sec.gov/Archives/edgar/data/0001050446/000105044626000060/mstr-20260930.htm",
+      "file": "10-Q_2026-09-30.htm"
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "ticker": "DG.PA",
+  "as_of": "2026-12-10",
+  "spot": 118.25,
+  "dividend_yield": 0.041819382798256276,
+  "historical_vol": 0.23578741906886397,
+  "treasury_yields": {
+    "3M": 2.7559948107,
+    "1Y": 2.9493332721,
+    "2Y": 2.9745528965,
+    "3Y": 2.9528461004,
+    "5Y": 2.9664641565,
+    "7Y": 3.0477769912,
+    "10Y": 3.2006675018
+  },
+  "rate": 0.029541705962672603,
+  "rating": "A",
+  "credit_spread": 0.008,
+  "credit_source": "FRED BAMLC0A3CA (2026-12-10), US-dollar index used as a proxy",
+  "option_expiry": null,
+  "options": [],
+  "currency": "EUR",
+  "rate_source": "ECB AAA euro-area spot curve (2026-12-10)"
+}

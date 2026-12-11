@@ -76,9 +76,9 @@ the hedger follows `dS/S = (r − q − b) dt + σ dW`; in the hedge model it al
 | Input | Role in the model | Liquid underlying | Illiquid underlying | Saved in |
 |---|---|---|---|---|
 | **Spot S** | Conversion value κS | Yahoo (last close) | Same, or a hand-set price | snapshot, set |
-| **Volatility σ** | Value of the conversion option. The dominant input. | Option-implied, **at the conversion price**, longest expiry before the bond maturity | Historical vol (often too low for a CB), implied vol of comparable issuers, or the **vol implied by the CB price** | snapshot, set |
-| **Risk-free rate r** | Discounting and share drift | Treasury yields from Yahoo (13 weeks, 5 years, 10 years) interpolated at maturity | Same | snapshot, set |
-| **Dividend yield q** | Drift r − q − b | Trailing 12-month dividends / spot | Same, corrected for announcements | snapshot, set |
+| **Volatility σ** | Value of the conversion option. The dominant input. | Option-implied, **at the conversion price**, longest expiry before the bond maturity (Yahoo has no options on European stocks: historical vol is then used) | Historical vol (often too low for a CB), implied vol of comparable issuers, or the **vol implied by the CB price** | snapshot, set |
+| **Risk-free rate r** | Discounting and share drift | USD: Treasury yields from Yahoo (13 weeks, 5 years, 10 years); EUR: ECB AAA euro-area spot curve; interpolated at maturity | Same | snapshot, set |
+| **Dividend yield q** | Drift r − q − b | Trailing 12-month dividends / spot, then adjusted for the dividend protection (§ 8) | Same, corrected for announcements | snapshot, set |
 | **Credit spread r_c** | Bond floor, TF cash component, hazard rate p0 = r_c / (1 − R) | ICE BofA OAS of the rating bucket (FRED) | Issuer's straight bonds (TRACE), CDS, rating plus an adjustment, or the **spread implied by the CB price** | snapshot, set |
 | **Borrow cost b** | Drift r − q − b, like an extra dividend. Does not affect the bond floor. | General collateral, about 0.25–0.5% | Prime broker or Interactive Brokers: often 2–20%, **decisive** | set only (hand-set) |
 | **Market price** | Comparison only | TRACE, broker | Same | set |
@@ -200,16 +200,21 @@ r_c = 0.69%):
 whole life of the bond. It can be overridden by hand, for example with an *expected*
 yield.
 
+**Dividend protection** (`dividend_protection.type` in the term sheet) is applied when the
+market is filled from a snapshot:
+- `full`: the conversion rate is raised for every cash dividend (the usual US clause
+  CR' = CR0 · SP0 / (SP0 − C)); the holder is compensated, so the bond is priced with
+  **q = 0**;
+- `threshold`: only dividends above `threshold_yield` are compensated; q is capped at it;
+- `none` or `unknown`: the full trailing yield is used (conservative for the holder).
+
 **Not yet modelled** (planned):
 1. **Discrete dividends on forecast dates.** The share drops by D on each ex-date. In the
    PDE this is the jump condition V(S, t⁻) = V(S − D, t⁺), with interpolation on the
    grid. Forecasts come from history, announcements or option put-call parity. There is
    no effect for issuers that pay little or nothing (Amazon).
-2. **Dividend protection.** Indentures often adjust the conversion ratio for dividends
-   above a threshold (for Amazon, Section 14.04(d)). With full protection the holder is
-   compensated and the bond is priced with q capped at the threshold; without it, with
-   the full q. The effect is large for high-dividend issuers. The clause will be added to
-   the term sheet (`dividend_protection`) and to the model.
+2. **Exact protection mechanics.** The adjustment is applied as a yield (q = 0 or capped),
+   not dividend by dividend on the conversion ratio along each path.
 
 ---
 
@@ -220,7 +225,8 @@ See [`library/README.md`](../../library/README.md). In short:
    Exhibit 4.1. For European issuers it is the offering memorandum or terms and
    conditions on the issuer's website.
 2. Copy `library/terms/AMZN_0.75_2030.json` and fill it in. Set `rank` (seniority, which
-   drives R) and `credit_rating` (FRED bucket: AAA, AA, A, BBB, BB, B). List what is
+   drives R), `credit_rating` (FRED bucket: AAA, AA, A, BBB, BB, B), `currency` (USD or EUR),
+   `dividend_protection` and the `calls` / `puts` (field table in `library/README.md`). List what is
    still unchecked in `to_verify`.
 3. `export SEC_USER_AGENT="Name email"`, then `python scripts/fetch_edgar.py <id>`.
 4. Open CB Pricer Arb: the bond is in the list. *Download today*, set the inputs, then

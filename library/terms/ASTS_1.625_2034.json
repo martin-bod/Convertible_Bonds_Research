@@ -1,0 +1,169 @@
+{
+  "id": "ASTS_1.625_2034",
+  "name": "AST SpaceMobile, Inc. 1.625% Convertible Senior Notes due 2034",
+  "issuer": "AST SpaceMobile, Inc.",
+  "ticker": "ASTS",
+  "cik": "0001780312",
+  "currency": "USD",
+  "cusip": null,
+  "isin": null,
+  "rank": "senior unsecured",
+  "credit_rating": "B",
+  "offering": "Rule 144A, qualified institutional buyers only",
+  "issue_date": "2026-07-20",
+  "maturity_date": "2034-02-01",
+  "denomination": 1000.0,
+  "issue_size": 1150000000.0,
+  "additional_notes_option": 150000000.0,
+  "issue_price": null,
+  "redemption_price": 1.0,
+  "coupon": {
+    "rate": 0.01625,
+    "frequency": 2,
+    "first_payment_date": "2027-02-01",
+    "accrual_start": "2026-07-20",
+    "day_count": "30/360",
+    "record_dates": [
+      "01-15",
+      "07-15"
+    ]
+  },
+  "conversion": {
+    "rate_per_1000": 12.5672,
+    "price": 79.57,
+    "reference_price": 66.31,
+    "premium": 0.2,
+    "max_rate_per_1000": 15.0806,
+    "free_conversion_start": "2033-11-01",
+    "last_conversion": "second scheduled trading day before maturity",
+    "contingent_conversion": {
+      "first_quarter": "2027-Q1",
+      "stock_price_trigger": 1.3,
+      "trading_days": "20 of 30 consecutive trading days ending on the last trading day of the previous quarter",
+      "parity_trigger": 0.98,
+      "parity_trading_days": 5,
+      "other": "specified corporate events"
+    },
+    "settlement": "cash, shares or a combination at the issuer's election (default: combination, $1,000 specified dollar amount); 20-trading-day observation period",
+    "make_whole": {
+      "stock_prices": [
+        66.31,
+        70.0,
+        75.0,
+        79.57,
+        90.0,
+        100.0,
+        110.0,
+        125.0,
+        150.0,
+        175.0,
+        200.0,
+        250.0,
+        300.0,
+        400.0,
+        500.0,
+        600.0
+      ],
+      "effective_dates": [
+        "2026-07-20",
+        "2034-02-01"
+      ],
+      "additional_shares_per_1000": [
+        [
+          2.5134,
+          2.5134,
+          2.5134,
+          2.5134,
+          2.1254,
+          1.7601,
+          1.4766,
+          1.1569,
+          0.8009,
+          0.5739,
+          0.421,
+          0.2361,
+          0.1353,
+          0.0413,
+          0.0076,
+          0.0
+        ],
+        [
+          2.5134,
+          1.7184,
+          0.7661,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      ],
+      "note": "Only the first and last rows were read; intermediate effective dates are 2028-02-01 to 2033-02-01 (Indenture Section 14.03(e))."
+    }
+  },
+  "dividend_protection": {
+    "type": "full",
+    "clause": "Indenture Section 14.04(d): CR' = CR0 x SP0 / (SP0 - C) for every cash dividend"
+  },
+  "calls": [],
+  "puts": [
+    {
+      "type": "fundamental_change",
+      "price": 1.0,
+      "plus_accrued": true
+    }
+  ],
+  "capped_call": {
+    "cap_price": 149.2,
+    "cap_premium": 1.25,
+    "cost": 96900000.0
+  },
+  "model_assumptions": [
+    "Contingent conversion is ignored by default (conversion='anytime'); 'free_period' allows conversion only from the free conversion date.",
+    "Net share / cash settlement is valued like physical settlement (same value to the holder).",
+    "Soft-call triggers are applied instantaneously on the share price, not on 20 of 30 trading days.",
+    "Event-driven clauses (cleanup and tax calls, fundamental change put, make-whole) are not modelled.",
+    "No issuer call: the notes are not redeemable before maturity (Indenture Section 16.01)."
+  ],
+  "to_verify": [
+    "credit_rating: the issuer has no public rating; the B bucket is an assumption",
+    "coupon.day_count: 30/360 from a summary of Indenture Section 2.03(a), not read verbatim",
+    "issue_size: option for 150m reported exercised in the completion press release; not in the 8-K",
+    "issue_price and CUSIP: not stated in the documents read",
+    "make_whole: intermediate rows not read"
+  ],
+  "sources": [
+    {
+      "document": "8-K, Items 1.01, 2.03, 3.02, 8.01, 9.01, filed 2026-07-20",
+      "accession": "0001493152-26-033912",
+      "url": "https://www.sec.gov/Archives/edgar/data/1780312/000149315226033912/form8-k.htm",
+      "file": "8-K_2026-07-20.htm"
+    },
+    {
+      "document": "Exhibit 4.1: Indenture (Form of Note in Exhibit A)",
+      "accession": "0001493152-26-033912",
+      "url": "https://www.sec.gov/Archives/edgar/data/1780312/000149315226033912/ex4-1.htm",
+      "file": "ex4-1_indenture.htm"
+    },
+    {
+      "document": "Exhibit 99.1: pricing press release, 2026-07-15",
+      "accession": "0001493152-26-033912",
+      "url": "https://www.sec.gov/Archives/edgar/data/1780312/000149315226033912/ex99-1.htm",
+      "file": "ex99-1_pricing.htm"
+    },
+    {
+      "document": "Exhibit 99.1: proposed offering press release",
+      "accession": "0001493152-26-033365",
+      "url": "https://www.sec.gov/Archives/edgar/data/1780312/000149315226033365/ex99-1.htm",
+      "file": "ex99-1_launch.htm"
+    }
+  ]
+}

@@ -51,7 +51,7 @@ def term_rows(terms: TermSheet) -> list[tuple[str, str]]:
     conv = raw["conversion"]
     rows = [
         ("Issuer", raw.get("issuer", "")),
-        ("Ticker", terms.ticker),
+        ("Ticker / currency", f"{terms.ticker} / {terms.currency}"),
         ("Issue / maturity", f"{terms.issue_date} → {terms.maturity_date}"),
         ("Coupon", f"{terms.coupon_rate:.3%} × {terms.coupon_frequency}/y ({terms.day_count})"),
         ("Conversion price", f"{terms.conversion_price:.2f}"),
@@ -62,9 +62,15 @@ def term_rows(terms: TermSheet) -> list[tuple[str, str]]:
     if coco:
         rows.append(("CoCo trigger", f"{coco['stock_price_trigger']:.0%} of conversion price"))
     for call in raw.get("calls", []):
-        rows.append(("Call", f"{call['type']}: {call.get('condition', '')}"))
+        when = f" {call['start']} → {call['end']}" if "start" in call else ""
+        trig = f", trigger {call['trigger']:.0%}" if call.get("trigger") else ""
+        modelled = "" if call["type"] in ("provisional", "hard") else " (not modelled)"
+        rows.append(("Call", f"{call['type']}{when}{trig}{modelled}"))
     for put in raw.get("puts", []):
-        rows.append(("Put", f"{put['type']} at {put['price']:.0%}"))
+        when = f" on {put['date']}" if "date" in put else ""
+        modelled = "" if put["type"] == "holder" else " (not modelled)"
+        rows.append(("Put", f"{put['type']}{when} at {put['price']:.0%}{modelled}"))
+    rows.append(("Dividend protection", terms.dividend_protection))
     if raw.get("credit_rating"):
         rows.append(("Rating bucket", raw["credit_rating"]))
     if raw.get("to_verify"):
@@ -78,15 +84,25 @@ def saved_snapshots(bond_id: str, folder: Path = MARKET_DATA) -> list[Path]:
 
 
 def download_snapshot(terms: TermSheet, folder: Path = MARKET_DATA) -> tuple[MarketSnapshot, Path]:
-    """Download today's market data for ``terms`` (Yahoo + FRED) and save it."""
-    snap = fetch_snapshot(terms.ticker, terms.maturity_date, rating=terms.raw.get("credit_rating"))
+    """Download today's market data for ``terms`` (Yahoo, FRED, ECB) and save it."""
+    snap = fetch_snapshot(
+        terms.ticker,
+        terms.maturity_date,
+        rating=terms.raw.get("credit_rating"),
+        currency=terms.currency,
+    )
     return snap, snap.save(snapshot_path(terms.id, snap.as_of, folder))
 
 
 def market_inputs(snap: MarketSnapshot, terms: TermSheet, vol: VolChoice) -> MarketInputs:
-    """Form values of the market frame from a snapshot."""
+    """Form values of the market frame from a snapshot.
+
+    The dividend yield is the one to price with given the bond's dividend
+    protection (:meth:`TermSheet.priced_dividend_yield`).
+    """
     md = snap.to_market_data(terms.conversion_price, vol)
-    return MarketInputs(md.spot, md.volatility, md.rate, md.dividend_yield, md.credit_spread)
+    q = terms.priced_dividend_yield(md.dividend_yield)
+    return MarketInputs(md.spot, md.volatility, md.rate, q, md.credit_spread)
 
 
 def snapshot_rows(snap: MarketSnapshot, terms: TermSheet) -> list[tuple[str, str]]:
@@ -96,9 +112,14 @@ def snapshot_rows(snap: MarketSnapshot, terms: TermSheet) -> list[tuple[str, str
         ("Snapshot date", snap.as_of),
         ("Options expiry", snap.option_expiry or "none"),
         ("Usable calls", str(len(snap.options))),
+        ("Rate source", snap.rate_source),
         ("Credit source", snap.credit_source),
+        ("Trailing dividend yield", f"{snap.dividend_yield:.2%}"),
+        ("Dividend protection", terms.dividend_protection),
     ]
-    if snap.options:
+    if not snap.options:
+        rows.append(("Implied vol", "no listed options: historical vol used"))
+    else:
         rows += [
             ("Implied vol @ conversion price", f"{snap.volatility('conversion', kc):.2%}"),
             ("Implied vol ATM", f"{snap.volatility('atm', kc):.2%}"),

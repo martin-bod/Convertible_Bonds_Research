@@ -1,3 +1,4 @@
+import json
 import math
 from pathlib import Path
 
@@ -64,3 +65,28 @@ def test_option_filter_and_snapshot_round_trip(tmp_path: Path) -> None:
     assert md.volatility == pytest.approx(opts[0].implied_vol)  # flat extrapolation
     assert loaded.to_market_data(150.0, "historical").volatility == 0.2
     assert loaded.to_market_data(150.0, 0.33).volatility == 0.33
+
+
+def test_no_options_falls_back_to_historical_and_old_files_load(tmp_path: Path) -> None:
+    snap = MarketSnapshot(
+        ticker="DG.PA",
+        as_of="2026-12-10",
+        spot=118.0,
+        dividend_yield=0.04,
+        historical_vol=0.24,
+        treasury_yields={},
+        rate=0.03,
+        rating="A",
+        credit_spread=0.008,
+        credit_source="test",
+        option_expiry=None,
+        currency="EUR",
+        rate_source="ECB",
+    )
+    assert snap.volatility("conversion", 130.0) == 0.24
+    assert snap.volatility("atm", 130.0) == 0.24
+    raw = json.loads(snap.save(tmp_path / "s.json").read_text())
+    del raw["currency"], raw["rate_source"]  # a snapshot saved before these fields
+    (tmp_path / "old.json").write_text(json.dumps(raw))
+    old = MarketSnapshot.load(tmp_path / "old.json")
+    assert old.currency == "USD"

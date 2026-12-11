@@ -1,0 +1,122 @@
+{
+  "id": "BABA_0_2032",
+  "name": "Alibaba Group Holding Limited Zero Coupon Convertible Senior Notes due 2032",
+  "issuer": "Alibaba Group Holding Limited",
+  "ticker": "BABA",
+  "cik": "0001577552",
+  "currency": "USD",
+  "cusip": null,
+  "isin": null,
+  "rank": "senior unsecured",
+  "credit_rating": "A",
+  "offering": "Regulation S, non-US persons",
+  "underlying": "American Depositary Shares (1 ADS = 8 ordinary shares), NYSE: BABA",
+  "issue_date": "2025-09-16",
+  "maturity_date": "2032-09-15",
+  "denomination": 1000.0,
+  "issue_size": 3168000000.0,
+  "issue_price": null,
+  "redemption_price": 1.0,
+  "coupon": {
+    "rate": 0.0,
+    "frequency": 2,
+    "first_payment_date": null,
+    "accrual_start": "2025-09-16",
+    "day_count": "30/360"
+  },
+  "conversion": {
+    "rate_per_1000": 5.2248,
+    "initial_rate_per_1000": 5.1773,
+    "price": 191.4,
+    "initial_price": 193.15,
+    "adjustment_note": "Conversion price per ordinary share US$23.9244 in the HKEX Monthly Return for November 2026 (x8 = US$191.40 per ADS, rate 1000/191.3952 = 5.2248 ADS); cause of the adjustment (cash dividends) not stated",
+    "reference_price": 147.16,
+    "premium": 0.3125,
+    "free_conversion_start": "2032-03-15",
+    "first_conversion": "40th day after issue",
+    "last_conversion": "third scheduled trading day before maturity",
+    "settlement": "cash, ADSs or a combination at the issuer's election; holders may elect ordinary shares"
+  },
+  "dividend_protection": {
+    "type": "unknown",
+    "clause": "conversion rate adjustments not read; an adjustment since issue is observed"
+  },
+  "calls": [
+    {
+      "type": "provisional",
+      "start": "2030-09-20",
+      "end": "2032-08-16",
+      "trigger": 1.3,
+      "price": 1.0,
+      "plus_accrued": true,
+      "condition": "ADS price at least 130% of the conversion price on 20 of 30 consecutive trading days"
+    },
+    {
+      "type": "cleanup",
+      "condition": "less than 10% of the principal outstanding",
+      "price": 1.0
+    },
+    {
+      "type": "tax",
+      "condition": "changes in tax law",
+      "price": 1.0
+    }
+  ],
+  "puts": [
+    {
+      "type": "holder",
+      "date": "2030-09-15",
+      "price": 1.0,
+      "plus_accrued": true
+    },
+    {
+      "type": "fundamental_change",
+      "price": 1.0,
+      "plus_accrued": true
+    }
+  ],
+  "capped_call": {
+    "cap_price": 235.46,
+    "cap_premium": 0.6,
+    "cost": 183740000.0
+  },
+  "model_assumptions": [
+    "Contingent conversion is ignored by default (conversion='anytime'); 'free_period' allows conversion only from the free conversion date.",
+    "Net share / cash settlement is valued like physical settlement (same value to the holder).",
+    "Soft-call triggers are applied instantaneously on the share price, not on 20 of 30 trading days.",
+    "Event-driven clauses (cleanup and tax calls, fundamental change put, make-whole) are not modelled.",
+    "Priced on the NYSE ADS (BABA) in US dollars; the reference price was set from the Hong Kong close.",
+    "The current (adjusted) conversion rate is used."
+  ],
+  "to_verify": [
+    "dividend_protection: indenture / offering memorandum not read",
+    "calls.end of the provisional call: approximated as 2032-08-16",
+    "conversion.rate_per_1000: derived from the HKEX Monthly Return (per share price x 8)",
+    "credit_rating: A bucket assumed (S&P A+ / Moody's A1 from memory)",
+    "issue_price, ISIN and CUSIP: not stated in the documents read"
+  ],
+  "sources": [
+    {
+      "document": "6-K Exhibit 99.3: pricing press release, 2025-09-11",
+      "accession": "0001104659-25-089282",
+      "url": "https://www.sec.gov/Archives/edgar/data/1577552/000110465925089282/tm2525845d1_99-3.htm",
+      "file": "ex99-3_pricing.htm"
+    },
+    {
+      "document": "Pricing press release (alibabagroup.com)",
+      "url": "https://www.alibabagroup.com/en-US/document-1902920248449826816",
+      "file": "pricing_pr_alibabagroup.htm"
+    },
+    {
+      "document": "Completion press release, 2025-09-17 (alibabagroup.com)",
+      "url": "https://www.alibabagroup.com/en-US/document-1904804083030556672",
+      "file": "completion_pr_alibabagroup.htm"
+    },
+    {
+      "document": "6-K Exhibit 99.1: HKEX Monthly Return for November 2026 (outstanding notes, adjusted conversion price)",
+      "accession": "0001104659-26-134524",
+      "url": "https://www.sec.gov/Archives/edgar/data/1577552/000110465926134524/tm2631280d1_ex99-1.htm",
+      "file": "ex99-1_monthly_return_2026-11.htm"
+    }
+  ]
+}

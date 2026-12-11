@@ -39,7 +39,7 @@ import numpy as np
 from scipy.linalg import solve_banded
 
 from cbresearch.core.exceptions import ConvergenceError
-from cbresearch.core.types import BoolArray, FloatArray
+from cbresearch.core.types import FloatArray
 
 Coefficient = float | FloatArray
 """A scalar, or one value per grid node."""
@@ -212,7 +212,9 @@ class BlackScholesOperator:
         u = solve(diag0, rhs0)
         active_lo = np.zeros(m, dtype=bool)
         active_hi = np.zeros(m, dtype=bool)
-        previous: tuple[BoolArray, BoolArray] | None = None
+        # u is a function of the active sets only, so a repeated pair of sets means
+        # the iteration cycles forever (period 2 or longer): stop there
+        seen: set[bytes] = set()
         for it in range(1, max_iter + 1):
             # an active node whose penalised value rounds exactly onto the obstacle
             # stays active (otherwise it flips forever between the two states)
@@ -220,15 +222,12 @@ class BlackScholesOperator:
             new_hi = ((u > hi_obs) | (active_hi & (u >= hi_obs))) & ~pinned
             if it > 1 and np.array_equal(new_lo, active_lo) and np.array_equal(new_hi, active_hi):
                 break
-            # a node sitting exactly on the free boundary can make the active set
-            # alternate between two states that differ by O(1/penalty): stop there
-            if (
-                previous is not None
-                and np.array_equal(new_lo, previous[0])
-                and np.array_equal(new_hi, previous[1])
-            ):
+            # nodes sitting on the free boundary can make the active sets cycle
+            # between states whose solutions differ by O(1/penalty): stop there
+            state = new_lo.tobytes() + new_hi.tobytes()
+            if state in seen:
                 break
-            previous = (active_lo, active_hi)
+            seen.add(active_lo.tobytes() + active_hi.tobytes())
             active_lo, active_hi = new_lo, new_hi
             pen = np.where(active_lo | active_hi, big, 0.0)
             target = np.where(active_lo, lo_obs, np.where(active_hi, hi_obs, 0.0))
