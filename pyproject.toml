@@ -39,6 +39,10 @@ notebooks = [
     "matplotlib>=3.8",
     "pandas>=2.2",
 ]
+market = [
+    "yfinance>=0.2.40",
+    "certifi",
+]
 docs = [
     "mkdocs-material>=9.5",
     "mkdocstrings[python]>=0.25",
@@ -124,6 +128,11 @@ strict = true
 warn_unreachable = true
 files = ["src"]
 plugins = []
+
+[[tool.mypy.overrides]]
+# yfinance ships no type information.
+module = ["yfinance", "certifi"]
+ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
 # matplotlib's Tk backend is not annotated.

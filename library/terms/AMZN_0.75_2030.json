@@ -1,0 +1,118 @@
+{
+  "id": "AMZN_0.75_2030",
+  "name": "Amazon.com, Inc. 0.75% Convertible Senior Notes due 2030",
+  "issuer": "Amazon.com, Inc.",
+  "ticker": "AMZN",
+  "cik": "0001018724",
+  "currency": "USD",
+  "cusip": null,
+  "isin": null,
+  "rank": "senior unsecured",
+  "credit_rating": "AA",
+  "offering": "Rule 144A, qualified institutional buyers only",
+  "issue_date": "2026-12-04",
+  "maturity_date": "2030-01-15",
+  "denomination": 1000.0,
+  "issue_size": 13000000000.0,
+  "additional_notes_option": 2000000000.0,
+  "issue_price": null,
+  "redemption_price": 1.0,
+  "coupon": {
+    "rate": 0.0075,
+    "frequency": 2,
+    "first_payment_date": "2027-07-15",
+    "accrual_start": "2026-12-04",
+    "day_count": "30/360",
+    "record_dates": ["01-01", "07-01"]
+  },
+  "conversion": {
+    "rate_per_1000": 2.9306,
+    "price": 341.23,
+    "reference_price": 262.48,
+    "premium": 0.30,
+    "max_rate_per_1000": 3.8098,
+    "free_conversion_start": "2029-10-15",
+    "last_conversion": "second scheduled trading day before maturity",
+    "contingent_conversion": {
+      "first_quarter": "2027-Q2",
+      "stock_price_trigger": 1.5,
+      "trading_days": "20 of 30 consecutive trading days ending on the last trading day of the previous quarter",
+      "parity_trigger": 0.98,
+      "parity_trading_days": 5,
+      "other": "specified corporate events; cleanup redemption"
+    },
+    "settlement": "cash up to principal, excess in cash, shares or a combination at the issuer's election",
+    "make_whole": {
+      "stock_prices": [262.48, 275.0, 300.0, 325.0, 341.23, 350.0, 400.0, 500.0, 750.0, 1000.0, 1250.0],
+      "effective_dates": ["2026-12-04", "2028-01-15", "2029-01-15", "2030-01-15"],
+      "additional_shares_per_1000": [
+        [0.8792, 0.7777, 0.6126, 0.4861, 0.4199, 0.3884, 0.2529, 0.1150, 0.0217, 0.0047, 0.0000],
+        [0.8792, 0.7582, 0.5769, 0.4406, 0.3707, 0.3379, 0.2018, 0.0770, 0.0105, 0.0017, 0.0000],
+        [0.8792, 0.7231, 0.5150, 0.3637, 0.2892, 0.2553, 0.1252, 0.0325, 0.0031, 0.0004, 0.0000],
+        [0.8792, 0.7057, 0.4027, 0.1463, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]
+      ]
+    }
+  },
+  "calls": [
+    {
+      "type": "cleanup",
+      "condition": "less than 7.5% of the notes initially issued remain outstanding",
+      "until": "21st scheduled trading day before maturity",
+      "price": 1.0,
+      "plus_accrued": true
+    }
+  ],
+  "puts": [
+    {
+      "type": "fundamental_change",
+      "price": 1.0,
+      "plus_accrued": true
+    }
+  ],
+  "capped_call": {
+    "cap_price": 524.96,
+    "cap_premium": 1.0,
+    "cost": 1385000000.0
+  },
+  "model_assumptions": [
+    "Contingent conversion is ignored: by default the holder may convert at any time (conversion='anytime').",
+    "Net share settlement is valued like physical settlement (same value to the holder).",
+    "The cleanup call and the fundamental change put are event-driven and are not modelled.",
+    "The make-whole table only applies on a make-whole fundamental change; it is not modelled.",
+    "The first coupon period runs from the issue date to 2027-07-15 (long first coupon)."
+  ],
+  "to_verify": [
+    "coupon.day_count: 30/360 assumed (US convertible standard), not yet read in Indenture Section 2.03",
+    "coupon.accrual_start: issue date assumed, the Form of Note leaves the date blank",
+    "dividend protection: Indenture Section 14.04(d) not read yet",
+    "credit_rating: AA bucket assumed (S&P AA / Moody's A1 from memory), not read in a filing",
+    "issue_price and CUSIP: not stated in the documents read",
+    "whether the 2.0 bn option for additional notes was exercised"
+  ],
+  "sources": [
+    {
+      "document": "8-K, Items 8.01 and 9.01, filed 2026-12-04",
+      "accession": "0001104659-26-134848",
+      "url": "https://www.sec.gov/Archives/edgar/data/1018724/000110465926134848/tm2631152d1_8k.htm",
+      "file": "8-K_2026-12-04.htm"
+    },
+    {
+      "document": "Exhibit 4.1: Indenture dated 2026-12-04 (Form of Note in Exhibit A)",
+      "accession": "0001104659-26-134848",
+      "url": "https://www.sec.gov/Archives/edgar/data/1018724/000110465926134848/tm2631152d1_ex4-1.htm",
+      "file": "ex4-1_indenture.htm"
+    },
+    {
+      "document": "Exhibit 99.1: launch press release, 2026-12-01",
+      "accession": "0001104659-26-134848",
+      "url": "https://www.sec.gov/Archives/edgar/data/1018724/000110465926134848/tm2631152d1_ex99-1.htm",
+      "file": "ex99-1_launch.htm"
+    },
+    {
+      "document": "Exhibit 99.2: pricing press release, 2026-12-01",
+      "accession": "0001104659-26-134848",
+      "url": "https://www.sec.gov/Archives/edgar/data/1018724/000110465926134848/tm2631152d1_ex99-2.htm",
+      "file": "ex99-2_pricing.htm"
+    }
+  ]
+}

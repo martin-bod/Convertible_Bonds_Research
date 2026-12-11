@@ -6,6 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- Library of real convertibles: `library/terms/<id>.json` (terms read from EDGAR filings,
+  with sources and fields still to verify) and `library/edgar/<id>/` (the filings,
+  downloaded by `scripts/fetch_edgar.py`). First bond: Amazon 0.75% 2030.
+  `cbresearch.instruments.library.load_terms(...).to_bond(valuation_date)`.
+- Market snapshot from free sources (`cbresearch.market.yahoo`, extra `market`): spot,
+  dividends, historical vol and option-implied vols recomputed from mids (Yahoo Finance),
+  Treasury rate at the bond maturity (Yahoo), rating-bucket OAS (FRED). Saved as JSON in
+  `data/market` for offline repricing. `scripts/price_library_bond.py` prices a library
+  bond with TF and the hedge model.
 - Project scaffolding: packaging (`pyproject.toml`), linting (ruff), static typing (mypy --strict),
   test suite (pytest, hypothesis), pre-commit hooks and GitHub Actions CI.
 - Domain model: `ConvertibleBond` (coupons, calls with optional soft-call trigger, puts,
