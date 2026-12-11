@@ -50,6 +50,7 @@ docs = [
 
 [project.scripts]
 cbresearch-gui = "cbresearch.gui.app:main"
+cbresearch-arb = "cbresearch.gui.arb:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/cbresearch"]

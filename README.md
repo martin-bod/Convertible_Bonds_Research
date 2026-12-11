@@ -94,6 +94,19 @@ premiums and all inputs. **Greeks** then fills the bottom-right panel, one tab p
 its profile against the share price. Examples (canonical contracts, AFV benchmark) can be
 loaded from the *Example* list.
 
+### Real convertibles: CB Pricer Arb
+
+```bash
+pip install -e ".[gui,market]"
+cbresearch-arb            # or: python -m cbresearch.gui.arb
+```
+
+Pick a bond of [`library/`](library/README.md) in the drop-down list: its terms come from
+the term sheet and the market inputs from a saved snapshot in `data/market`, or from
+*Download today* (Yahoo Finance + FRED). The models, result panel and Greeks are those of
+`cbresearch-gui`. Enter a market price to see whether the bond is rich or cheap, with its
+implied volatility and implied credit spread.
+
 ## Documentation and notebooks
 
 * [`docs/theory/`](docs/theory/index.md): one note per model (conventions, bond floor,

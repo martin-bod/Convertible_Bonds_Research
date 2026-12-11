@@ -1,0 +1,85 @@
+"""Back end of the library GUI: term sheets, snapshots, market comparison."""
+
+import dataclasses
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+from cbresearch.gui.library_service import (
+    CONVERSION_MODES,
+    VOL_CHOICES,
+    bond_at,
+    bond_choices,
+    clean_price,
+    compare,
+    market_inputs,
+    saved_snapshots,
+    snapshot_rows,
+    term_rows,
+)
+from cbresearch.gui.service import Model, ModelSpec
+from cbresearch.instruments.library import load_terms
+from cbresearch.market.yahoo import MarketSnapshot, OptionQuote
+
+BOND = "AMZN_0.75_2030"
+SPEC = ModelSpec(model=Model.TF_PDE, n_space=300, n_time=150)
+
+
+def _snapshot() -> MarketSnapshot:
+    return MarketSnapshot(
+        ticker="AMZN",
+        as_of="2026-12-11",
+        spot=252.39,
+        dividend_yield=0.0,
+        historical_vol=0.34,
+        treasury_yields={"^FVX": 4.7},
+        rate=0.045,
+        rating="AA",
+        credit_spread=0.0069,
+        credit_source="test",
+        option_expiry="2029-06-15",
+        options=[
+            OptionQuote("2029-06-15", 250.0, 70.0, 72.0, 0.39),
+            OptionQuote("2029-06-15", 350.0, 40.0, 42.0, 0.37),
+        ],
+    )
+
+
+def test_choices_and_terms() -> None:
+    choices = bond_choices()
+    assert BOND in choices.values()
+    rows = dict(term_rows(load_terms(BOND)))
+    assert rows["Conversion price"] == "341.23"
+    assert rows["Ticker"] == "AMZN"
+
+
+def test_market_from_snapshot(tmp_path: Path) -> None:
+    terms, snap = load_terms(BOND), _snapshot()
+    m = market_inputs(snap, terms, VOL_CHOICES["Implied at the conversion price"])
+    assert m.spot == snap.spot
+    assert m.volatility == pytest.approx(
+        0.39 + (terms.conversion_price - 250) / 100 * (0.37 - 0.39)
+    )
+    assert market_inputs(snap, terms, "historical").volatility == 0.34
+    assert dict(snapshot_rows(snap, terms))["Usable calls"] == "2"
+    snap.save(tmp_path / f"{BOND}_2026-12-11.json")
+    snap.save(tmp_path / f"{BOND}_2026-12-12.json")
+    assert [p.stem[-10:] for p in saved_snapshots(BOND, tmp_path)] == ["2026-12-12", "2026-12-11"]
+
+
+def test_compare_recovers_the_model_inputs() -> None:
+    terms = load_terms(BOND)
+    bond = bond_at(terms, date(2026, 12, 11), next(iter(CONVERSION_MODES)))
+    market = market_inputs(_snapshot(), terms, "conversion").to_market()
+    target_vol = market.volatility - 0.03
+    target = clean_price(bond, dataclasses.replace(market, volatility=target_vol), SPEC)
+    c = compare(bond, market, SPEC, target)
+    assert c.richness < 0  # the market price embeds a lower vol: cheap
+    assert c.implied_vol == pytest.approx(target_vol, abs=1e-4)
+    assert c.implied_spread is not None
+    assert c.implied_spread > market.credit_spread
+    assert dict(c.rows(market))["Market − model"].endswith("cheap")
+    hopeless = compare(bond, market, SPEC, 400.0)
+    assert hopeless.implied_vol is None
+    assert hopeless.implied_spread is None

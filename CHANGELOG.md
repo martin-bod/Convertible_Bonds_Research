@@ -15,6 +15,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Treasury rate at the bond maturity (Yahoo), rating-bucket OAS (FRED). Saved as JSON in
   `data/market` for offline repricing. `scripts/price_library_bond.py` prices a library
   bond with TF and the hedge model.
+- Second desktop GUI, *CB Pricer Arb* (`cbresearch-arb`, `python -m cbresearch.gui.arb`):
+  pick a library bond in a drop-down list, market inputs filled from a saved or freshly
+  downloaded snapshot, same models and Greeks as `cbresearch-gui`; an optional market
+  price gives rich/cheap, the implied volatility and the implied credit spread.
 - Project scaffolding: packaging (`pyproject.toml`), linting (ruff), static typing (mypy --strict),
   test suite (pytest, hypothesis), pre-commit hooks and GitHub Actions CI.
 - Domain model: `ConvertibleBond` (coupons, calls with optional soft-call trigger, puts,

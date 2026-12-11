@@ -1,0 +1,198 @@
+"""Back end of the library GUI (*CB Pricer Arb*): real bonds and market snapshots.
+
+No widget code here. The GUI picks a term sheet of ``library/terms``, fills the
+market from a saved or freshly downloaded :class:`MarketSnapshot`, prices with
+the model of :mod:`cbresearch.gui.service`, and compares with a market price
+through the implied volatility and implied credit spread.
+"""
+
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+from datetime import date
+from pathlib import Path
+
+from scipy.optimize import brentq
+
+from cbresearch.core.exceptions import ValidationError
+from cbresearch.gui.service import MarketInputs, ModelSpec, price
+from cbresearch.instruments import ConvertibleBond
+from cbresearch.instruments.library import (
+    LIBRARY,
+    ConversionMode,
+    TermSheet,
+    available_terms,
+    load_terms,
+)
+from cbresearch.market import MarketData
+from cbresearch.market.yahoo import MarketSnapshot, VolChoice, fetch_snapshot, snapshot_path
+
+MARKET_DATA = LIBRARY.parent / "data" / "market"
+"""Folder of saved market snapshots (``<project>/data/market``)."""
+
+VOL_CHOICES: dict[str, VolChoice] = {
+    "Implied at the conversion price": "conversion",
+    "Implied at the money": "atm",
+    "Historical 1 year": "historical",
+}
+CONVERSION_MODES: dict[str, ConversionMode] = {
+    "Any time (contingent conditions ignored)": "anytime",
+    "Free conversion period only": "free_period",
+}
+
+
+def bond_choices(library: Path = LIBRARY) -> dict[str, str]:
+    """Display name → bond id, for every term sheet of the library."""
+    return {f"{load_terms(i, library).name}  [{i}]": i for i in available_terms(library)}
+
+
+def term_rows(terms: TermSheet) -> list[tuple[str, str]]:
+    """Return the main terms of a bond, for display."""
+    raw = terms.raw
+    conv = raw["conversion"]
+    rows = [
+        ("Issuer", raw.get("issuer", "")),
+        ("Ticker", terms.ticker),
+        ("Issue / maturity", f"{terms.issue_date} → {terms.maturity_date}"),
+        ("Coupon", f"{terms.coupon_rate:.3%} × {terms.coupon_frequency}/y ({terms.day_count})"),
+        ("Conversion price", f"{terms.conversion_price:.2f}"),
+        ("Shares per 100 nominal", f"{terms.conversion_rate * 100 / terms.denomination:.5f}"),
+        ("Free conversion from", str(terms.free_conversion_start)),
+    ]
+    coco = conv.get("contingent_conversion")
+    if coco:
+        rows.append(("CoCo trigger", f"{coco['stock_price_trigger']:.0%} of conversion price"))
+    for call in raw.get("calls", []):
+        rows.append(("Call", f"{call['type']}: {call.get('condition', '')}"))
+    for put in raw.get("puts", []):
+        rows.append(("Put", f"{put['type']} at {put['price']:.0%}"))
+    if raw.get("credit_rating"):
+        rows.append(("Rating bucket", raw["credit_rating"]))
+    if raw.get("to_verify"):
+        rows.append(("Fields to verify", str(len(raw["to_verify"]))))
+    return rows
+
+
+def saved_snapshots(bond_id: str, folder: Path = MARKET_DATA) -> list[Path]:
+    """Return the saved snapshots of a bond, most recent first."""
+    return sorted(folder.glob(f"{bond_id}_*.json"), reverse=True)
+
+
+def download_snapshot(terms: TermSheet, folder: Path = MARKET_DATA) -> tuple[MarketSnapshot, Path]:
+    """Download today's market data for ``terms`` (Yahoo + FRED) and save it."""
+    snap = fetch_snapshot(terms.ticker, terms.maturity_date, rating=terms.raw.get("credit_rating"))
+    return snap, snap.save(snapshot_path(terms.id, snap.as_of, folder))
+
+
+def market_inputs(snap: MarketSnapshot, terms: TermSheet, vol: VolChoice) -> MarketInputs:
+    """Form values of the market frame from a snapshot."""
+    md = snap.to_market_data(terms.conversion_price, vol)
+    return MarketInputs(md.spot, md.volatility, md.rate, md.dividend_yield, md.credit_spread)
+
+
+def snapshot_rows(snap: MarketSnapshot, terms: TermSheet) -> list[tuple[str, str]]:
+    """Where the market data comes from, for display."""
+    kc = terms.conversion_price
+    rows = [
+        ("Snapshot date", snap.as_of),
+        ("Options expiry", snap.option_expiry or "none"),
+        ("Usable calls", str(len(snap.options))),
+        ("Credit source", snap.credit_source),
+    ]
+    if snap.options:
+        rows += [
+            ("Implied vol @ conversion price", f"{snap.volatility('conversion', kc):.2%}"),
+            ("Implied vol ATM", f"{snap.volatility('atm', kc):.2%}"),
+        ]
+    rows.append(("Historical vol 1y", f"{snap.historical_vol:.2%}"))
+    return rows
+
+
+def bond_at(terms: TermSheet, valuation_date: date, mode_label: str) -> ConvertibleBond:
+    """Return the bond seen from ``valuation_date``, per 100 of nominal."""
+    return terms.to_bond(valuation_date, conversion=CONVERSION_MODES[mode_label])
+
+
+# ---------------------------------------------------------------- market comparison
+
+
+@dataclass(frozen=True, slots=True)
+class Comparison:
+    """Model against market for one bond (clean prices per 100)."""
+
+    market_price: float
+    model_price: float
+    implied_vol: float | None
+    implied_spread: float | None
+
+    @property
+    def richness(self) -> float:
+        """Market − model: positive when the bond trades rich (expensive)."""
+        return self.market_price - self.model_price
+
+    def rows(self, market: MarketData) -> list[tuple[str, str]]:
+        """Display rows."""
+        verdict = "rich (expensive)" if self.richness > 0 else "cheap"
+        rows = [
+            ("Market price (clean)", f"{self.market_price:.4f}"),
+            ("Model price (clean)", f"{self.model_price:.4f}"),
+            ("Market − model", f"{self.richness:+.4f}  → {verdict}"),
+        ]
+        if self.implied_vol is None:
+            rows.append(("Implied volatility", "outside 1%–200%"))
+        else:
+            gap = (self.implied_vol - market.volatility) * 100
+            rows.append(("Implied volatility", f"{self.implied_vol:.2%}  ({gap:+.2f} vol pts)"))
+        if self.implied_spread is None:
+            rows.append(("Implied credit spread", "outside 0–30%"))
+        else:
+            gap_bp = (self.implied_spread - market.credit_spread) * 1e4
+            rows.append(("Implied credit spread", f"{self.implied_spread:.2%}  ({gap_bp:+.0f} bp)"))
+        return rows
+
+
+def clean_price(bond: ConvertibleBond, market: MarketData, spec: ModelSpec) -> float:
+    """Model clean price."""
+    r = price(bond, market, spec)
+    return r.price - r.accrued_interest
+
+
+def _solve(f: Callable[[float], float], lo: float, hi: float) -> float | None:
+    """Root of ``f`` in ``[lo, hi]``, or ``None`` if ``f`` does not change sign."""
+    f_lo, f_hi = f(lo), f(hi)
+    if f_lo * f_hi > 0:
+        return None
+    return float(brentq(f, lo, hi, xtol=1e-6))
+
+
+def compare(
+    bond: ConvertibleBond, market: MarketData, spec: ModelSpec, market_price: float
+) -> Comparison:
+    """Model price, implied volatility and implied credit spread for a clean market price."""
+    if market_price <= 0:
+        raise ValidationError("the market price must be positive")
+    model = clean_price(bond, market, spec)
+    vol = _solve(
+        lambda v: clean_price(bond, replace(market, volatility=v), spec) - market_price, 0.01, 2.0
+    )
+    spread = _solve(
+        lambda c: clean_price(bond, replace(market, credit_spread=c), spec) - market_price,
+        0.0,
+        0.30,
+    )
+    return Comparison(market_price, model, vol, spread)
+
+
+__all__ = [
+    "CONVERSION_MODES",
+    "MARKET_DATA",
+    "VOL_CHOICES",
+    "Comparison",
+    "bond_at",
+    "bond_choices",
+    "compare",
+    "download_snapshot",
+    "market_inputs",
+    "saved_snapshots",
+    "snapshot_rows",
+    "term_rows",
+]

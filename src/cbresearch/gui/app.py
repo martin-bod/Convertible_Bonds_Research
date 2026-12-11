@@ -42,6 +42,8 @@ from cbresearch.gui.service import (
     profile_spots,
     value,
 )
+from cbresearch.instruments import ConvertibleBond
+from cbresearch.market import MarketData
 from cbresearch.pricing.credit import RecoveryBasis
 from cbresearch.pricing.policy import CallTreatment
 from cbresearch.pricing.trees import Discounting
@@ -216,8 +218,12 @@ class PricerApp:
             row=len(MARKET_FIELDS) + 2, column=0, columnspan=3, sticky="w"
         )
 
+        self._build_model(top, column=3)
+
+    def _build_model(self, top: ttk.Frame, column: int) -> None:
+        """Model choice, numerical settings and the Price / Greeks buttons."""
         model = ttk.LabelFrame(top, text="Pricing model", padding=8)
-        model.grid(row=0, column=3, sticky="nsew", padx=(6, 0))
+        model.grid(row=0, column=column, sticky="nsew", padx=(6, 0))
         model.columnconfigure(1, weight=1)
         box = self._combo(model, 0, "model", "Model", [m.value for m in Model])
         self.vars["model"].set(Model.TF_PDE.value)
@@ -390,8 +396,17 @@ class PricerApp:
             put_price=self._num(f["put_price"]) if has_put else 1.0,
         )
         market = MarketInputs(**{x.key: self._num(x) for x in MARKET_FIELDS})
+        return contract, market, self._model_spec()
+
+    def _build(self) -> tuple[ConvertibleBond, MarketData, ModelSpec]:
+        """Return the validated contract, market and model of the form."""
+        contract, market, spec = self._inputs()
+        return contract.to_bond(), market.to_market(), spec
+
+    def _model_spec(self) -> ModelSpec:
+        """Model choice and settings from the model frame."""
         model = Model(self.vars["model"].get())
-        spec = ModelSpec(
+        return ModelSpec(
             model=model,
             n_steps=self._int("n_steps", "Tree steps N") if model in TREE_MODELS else 1000,
             discounting=Discounting(self.vars["discounting"].get()),
@@ -402,7 +417,6 @@ class PricerApp:
             constraints=ConstraintMethod(self.vars["constraints"].get()),
             **self._hazard_inputs(model),
         )
-        return contract, market, spec
 
     def _hazard_inputs(self, model: Model) -> dict[str, Any]:
         if model is not Model.HAZARD_PDE:
@@ -462,8 +476,7 @@ class PricerApp:
         if self.busy:
             return
         try:
-            contract, market, spec = self._inputs()
-            bond, mkt = contract.to_bond(), market.to_market()
+            bond, mkt, spec = self._build()
         except Exception as exc:
             messagebox.showerror("Invalid input", str(exc), parent=self.root)
             return
