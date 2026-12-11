@@ -3,7 +3,12 @@ from datetime import date
 import pytest
 
 from cbresearch.core import ValidationError
-from cbresearch.instruments.library import available_terms, load_terms, thirty_360
+from cbresearch.instruments.library import (
+    available_terms,
+    default_recovery,
+    load_terms,
+    thirty_360,
+)
 from cbresearch.market import MarketData
 from cbresearch.pricing.tsiveriotis_fernandes import TFPDEPricer
 
@@ -50,3 +55,11 @@ def test_amazon_bond_prices() -> None:
     market = MarketData(spot=262.48, volatility=0.30, rate=0.04, credit_spread=0.005)
     price = TFPDEPricer(n_space=400, n_time=200).price(bond, market).price
     assert bond.parity(262.48) < price < 130.0
+
+
+def test_default_recovery_by_seniority() -> None:
+    assert default_recovery("senior unsecured") == 0.40
+    assert default_recovery("Senior Secured") == 0.60
+    assert default_recovery("junior subordinated") == 0.20
+    assert default_recovery(None) == 0.40
+    assert load_terms("AMZN_0.75_2030").default_recovery == 0.40

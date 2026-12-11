@@ -19,6 +19,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   pick a library bond in a drop-down list, market inputs filled from a saved or freshly
   downloaded snapshot, same models and Greeks as `cbresearch-gui`; an optional market
   price gives rich/cheap, the implied volatility and the implied credit spread.
+- Stock borrow cost `MarketData.borrow_cost` (b): every pricer uses the hedger's share drift
+  `r − q − b` (`MarketData.equity_yield = q + b`); field added to both GUIs.
+- Named parameter sets per library bond in `library/params/<id>.json`
+  (`cbresearch.gui.param_sets`), with Load / Save / Save as / Delete in CB Pricer Arb.
+- Convention recovery by seniority (`TermSheet.default_recovery`: 60% senior secured,
+  40% senior unsecured, 20% subordinated); CB Pricer Arb starts the hedge model at η = 1
+  and this R.
+- User guide `docs/guide/guide_pricer.md` (French): parameters, sources, calibration,
+  parameter sets, market comparison, dividends, limits.
 - Project scaffolding: packaging (`pyproject.toml`), linting (ruff), static typing (mypy --strict),
   test suite (pytest, hypothesis), pre-commit hooks and GitHub Actions CI.
 - Domain model: `ConvertibleBond` (coupons, calls with optional soft-call trigger, puts,

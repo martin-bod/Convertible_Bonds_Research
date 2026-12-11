@@ -45,7 +45,7 @@ def solve_lattice(
     times = uniform_times(bond.maturity, n_steps)
     terms = build_contract_terms(bond, times)
     dt = bond.maturity / n_steps
-    drift = market.rate - market.dividend_yield
+    drift = market.rate - market.equity_yield
     geometry: LatticeGeometry
     if LatticeKind(kind) is LatticeKind.BINOMIAL:
         geometry = BinomialGeometry(market.spot, market.volatility, drift, dt)
@@ -95,7 +95,7 @@ def solve_lattice_extended(
         call_trigger=np.concatenate((np.zeros(ext), base.call_trigger)),
         put_price=np.concatenate((np.full(ext, np.nan), base.put_price)),
     )
-    drift = market.rate - market.dividend_yield
+    drift = market.rate - market.equity_yield
     geometry: LatticeGeometry
     if LatticeKind(kind) is LatticeKind.BINOMIAL:
         geometry = BinomialGeometry(market.spot, market.volatility, drift, dt)

@@ -26,6 +26,30 @@ LIBRARY = Path(__file__).resolve().parents[3] / "library"
 
 ConversionMode = Literal["anytime", "free_period"]
 
+RECOVERY_BY_SENIORITY = {
+    "senior secured": 0.60,
+    "senior unsecured": 0.40,
+    "subordinated": 0.20,
+}
+"""Market-convention recovery rates by seniority (ISDA CDS standard: 40% senior
+unsecured, 20% subordinated). Assumptions to override, not data."""
+DEFAULT_RECOVERY = 0.40
+
+
+def default_recovery(rank: str | None) -> float:
+    """Convention recovery rate for a seniority such as ``"senior unsecured"``.
+
+    Matches the most specific known seniority contained in ``rank`` (case
+    ignored); unknown or missing ranks get the senior unsecured 40%.
+    """
+    text = (rank or "").lower()
+    for seniority in sorted(RECOVERY_BY_SENIORITY, key=len, reverse=True):
+        if seniority in text:
+            return RECOVERY_BY_SENIORITY[seniority]
+    if "subordinated" in text:
+        return RECOVERY_BY_SENIORITY["subordinated"]
+    return DEFAULT_RECOVERY
+
 
 def thirty_360(start: date, end: date) -> float:
     """30/360 (US bond basis) year fraction between two dates."""
@@ -61,6 +85,17 @@ class TermSheet:
     redemption_price: float
     """Redemption at maturity as a fraction of the denomination."""
     raw: dict[str, Any]
+
+    @property
+    def seniority(self) -> str | None:
+        """Ranking of the notes as written in the term sheet (``rank``)."""
+        rank = self.raw.get("rank")
+        return None if rank is None else str(rank)
+
+    @property
+    def default_recovery(self) -> float:
+        """Convention recovery rate for the seniority (see :data:`RECOVERY_BY_SENIORITY`)."""
+        return default_recovery(self.seniority)
 
     @property
     def conversion_price(self) -> float:
@@ -164,4 +199,13 @@ def available_terms(library: Path = LIBRARY) -> list[str]:
     return sorted(p.stem for p in (library / "terms").glob("*.json"))
 
 
-__all__ = ["LIBRARY", "TermSheet", "available_terms", "load_terms", "thirty_360"]
+__all__ = [
+    "DEFAULT_RECOVERY",
+    "LIBRARY",
+    "RECOVERY_BY_SENIORITY",
+    "TermSheet",
+    "available_terms",
+    "default_recovery",
+    "load_terms",
+    "thirty_360",
+]

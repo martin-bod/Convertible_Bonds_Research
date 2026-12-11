@@ -74,7 +74,7 @@ class BlackScholesApproximation:
             bond.maturity_conversion_strike,
             bond.maturity,
             market.rate,
-            market.dividend_yield,
+            market.equity_yield,
             market.volatility,
         )
         option = bond.conversion_ratio * call
@@ -101,7 +101,7 @@ class BlackScholesApproximation:
             bond.maturity_conversion_strike,
             bond.maturity,
             market.rate,
-            market.dividend_yield,
+            market.equity_yield,
             market.volatility,
         )
         floor = bond_floor(bond, market)

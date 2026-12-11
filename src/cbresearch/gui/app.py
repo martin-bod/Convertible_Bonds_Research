@@ -101,6 +101,7 @@ MARKET_FIELDS = (
     Field("rate", "Risk-free rate r", "%", percent=True),
     Field("dividend_yield", "Dividend yield q", "%", percent=True),
     Field("credit_spread", "Credit spread r_c", "%", percent=True),
+    Field("borrow_cost", "Borrow cost b", "%", percent=True),
 )
 
 

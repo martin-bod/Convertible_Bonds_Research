@@ -12,7 +12,7 @@ Run with ``python -m cbresearch.gui.arb``.
 import tkinter as tk
 from datetime import date
 from pathlib import Path
-from tkinter import messagebox, ttk
+from tkinter import messagebox, simpledialog, ttk
 from typing import Any
 
 from cbresearch.gui.app import INK_2, MARKET_FIELDS, Field, InputError, PricerApp
@@ -29,6 +29,14 @@ from cbresearch.gui.library_service import (
     snapshot_rows,
     term_rows,
 )
+from cbresearch.gui.param_sets import (
+    ParamSet,
+    default_model,
+    delete_param_set,
+    list_param_sets,
+    load_param_set,
+    save_param_set,
+)
 from cbresearch.gui.service import MarketInputs, ModelSpec
 from cbresearch.instruments import ConvertibleBond
 from cbresearch.instruments.library import TermSheet, load_terms
@@ -37,6 +45,9 @@ from cbresearch.market.yahoo import MarketSnapshot
 
 MARKET_PRICE = Field("market_price", "Market price (clean)", "per 100, optional")
 NO_SNAPSHOT = "(none — enter the market by hand)"
+NO_SET = "(new — not saved yet)"
+SNAPSHOT_FIELDS = ("spot", "volatility", "rate", "dividend_yield", "credit_spread")
+"""Market fields a snapshot fills; the others (borrow cost) are only set by hand."""
 
 
 class ArbApp(PricerApp):
@@ -79,24 +90,47 @@ class ArbApp(PricerApp):
         self._combo(bond, 2, "conversion_mode", "Conversion", list(CONVERSION_MODES))
         self.terms_tree = self._info_tree(bond, 3, 9)
 
-        data = ttk.LabelFrame(top, text="Market data source", padding=8)
+        data = ttk.LabelFrame(top, text="Parameter sets and market data", padding=8)
         data.grid(row=0, column=1, sticky="nsew", padx=6)
         data.columnconfigure(1, weight=1)
-        data.rowconfigure(4, weight=1)
-        self.snap_box = self._combo(data, 0, "snapshot", "Snapshot", [NO_SNAPSHOT])
+        data.rowconfigure(8, weight=1)
+        self.set_box = self._combo(data, 0, "param_set", "Parameter set", [NO_SET])
+        buttons = ttk.Frame(data)
+        buttons.grid(row=1, column=0, columnspan=3, sticky="ew", pady=(2, 0))
+        self.set_buttons = []
+        for i, (text, command) in enumerate(
+            (
+                ("Load", self._on_load_set),
+                ("Save", self._on_save_set),
+                ("Save as…", self._on_save_set_as),
+                ("Delete", self._on_delete_set),
+            )
+        ):
+            buttons.columnconfigure(i, weight=1)
+            b = ttk.Button(buttons, text=text, command=command)
+            b.grid(row=0, column=i, sticky="ew", padx=1)
+            self.set_buttons.append(b)
+        ttk.Label(data, text="Note").grid(row=2, column=0, sticky="w", pady=2)
+        self.vars["note"] = tk.StringVar()
+        ttk.Entry(data, textvariable=self.vars["note"]).grid(
+            row=2, column=1, columnspan=2, sticky="ew", padx=4, pady=2
+        )
+        self.set_info = tk.StringVar(value="")
+        ttk.Label(data, textvariable=self.set_info, foreground=INK_2).grid(
+            row=3, column=0, columnspan=3, sticky="w"
+        )
+        ttk.Separator(data).grid(row=4, column=0, columnspan=3, sticky="ew", pady=6)
+        self.snap_box = self._combo(data, 5, "snapshot", "Snapshot", [NO_SNAPSHOT])
         self.snap_box.bind("<<ComboboxSelected>>", lambda _e: self._on_snapshot_change())
-        vol = self._combo(data, 1, "vol_choice", "Volatility", list(VOL_CHOICES))
+        vol = self._combo(data, 6, "vol_choice", "Volatility", list(VOL_CHOICES))
         vol.bind("<<ComboboxSelected>>", lambda _e: self._fill_market())
         self.download_btn = ttk.Button(
             data, text="Download today (Yahoo + FRED)", command=self._on_download
         )
-        self.download_btn.grid(row=2, column=0, columnspan=3, sticky="ew", pady=(8, 0))
-        ttk.Label(data, text="Saved in data/market for later use.", foreground=INK_2).grid(
-            row=3, column=0, columnspan=3, sticky="w"
-        )
-        self.snap_tree = self._info_tree(data, 4, 7)
+        self.download_btn.grid(row=7, column=0, columnspan=3, sticky="ew", pady=(4, 0))
+        self.snap_tree = self._info_tree(data, 8, 5)
 
-        market = ttk.LabelFrame(top, text="Market (filled from the snapshot)", padding=8)
+        market = ttk.LabelFrame(top, text="Market (snapshot or by hand)", padding=8)
         market.grid(row=0, column=2, sticky="nsew", padx=6)
         for i, f in enumerate(MARKET_FIELDS):
             self._entry(market, i, f)
@@ -127,7 +161,12 @@ class ArbApp(PricerApp):
             return
         self.terms = load_terms(bond_id)
         self._fill_rows(self.terms_tree, term_rows(self.terms))
+        self._apply_model(default_model(self.terms))
+        self.vars["borrow_cost"].set("0")
+        self.vars["market_price"].set("")
+        self.vars["note"].set("")
         self._refresh_snapshots()
+        self._refresh_sets()
 
     def _refresh_snapshots(self, select: Path | None = None) -> None:
         assert self.terms is not None
@@ -162,7 +201,8 @@ class ArbApp(PricerApp):
             messagebox.showerror("Market data", str(exc), parent=self.root)
             return
         for f in MARKET_FIELDS:
-            self._set(f.key, getattr(values, f.key), f.percent)
+            if f.key in SNAPSHOT_FIELDS:
+                self._set(f.key, getattr(values, f.key), f.percent)
         self._fill_rows(self.snap_tree, snapshot_rows(self.snapshot, self.terms))
 
     def _build(self) -> tuple[ConvertibleBond, MarketData, ModelSpec]:
@@ -178,11 +218,139 @@ class ArbApp(PricerApp):
         self.market_price = self._read(MARKET_PRICE, optional=True)
         return bond, market, self._model_spec()
 
+    # ------------------------------------------------------------------ parameter sets
+
+    def _apply_model(self, spec: ModelSpec) -> None:
+        """Show a model and its settings in the model frame."""
+        self.vars["model"].set(spec.model.value)
+        self.vars["n_steps"].set(str(spec.n_steps))
+        self.vars["discounting"].set(spec.discounting.value)
+        self.vars["call_treatment"].set(spec.call_treatment.value)
+        self.vars["n_space"].set(str(spec.n_space))
+        self.vars["n_time"].set(str(spec.n_time))
+        self.vars["constraints"].set(spec.constraints.value)
+        self.vars["eta"].set(f"{spec.eta:g}")
+        self.vars["recovery"].set(f"{spec.recovery * 100:g}")
+        self.vars["alpha"].set(f"{spec.alpha:g}")
+        self.vars["recovery_basis"].set(spec.recovery_basis.value)
+        self.flags["smoothing"].set(spec.smoothing)
+        self._on_model_change()
+
+    def _refresh_sets(self, select: str | None = None) -> None:
+        assert self.terms is not None
+        names = list_param_sets(self.terms.id)
+        self.set_box.configure(values=[*names, NO_SET])
+        self.vars["param_set"].set(select if select in names else NO_SET)
+        self.set_info.set(
+            f"{len(names)} saved set(s) in library/params/{self.terms.id}.json"
+            if names
+            else "No saved set yet: Save as… keeps the current inputs."
+        )
+
+    def _current_set(self, name: str) -> ParamSet:
+        """Read the whole form into a parameter set (validated)."""
+        _, market, spec = self._build()
+        values = MarketInputs(
+            spot=market.spot,
+            volatility=market.volatility,
+            rate=market.rate,
+            dividend_yield=market.dividend_yield,
+            credit_spread=market.credit_spread,
+            borrow_cost=market.borrow_cost,
+        )
+        snapshot = self.vars["snapshot"].get()
+        return ParamSet(
+            name=name,
+            valuation_date=self.vars["valuation_date"].get().strip(),
+            market=values,
+            model=spec,
+            market_price=self.market_price,
+            conversion_mode=self.vars["conversion_mode"].get(),
+            vol_choice=self.vars["vol_choice"].get(),
+            snapshot=None if snapshot == NO_SNAPSHOT else snapshot,
+            note=self.vars["note"].get().strip(),
+        )
+
+    def _save(self, name: str) -> None:
+        assert self.terms is not None
+        try:
+            params = self._current_set(name)
+            path = save_param_set(self.terms.id, params)
+        except Exception as exc:
+            messagebox.showerror("Cannot save", str(exc), parent=self.root)
+            return
+        self._refresh_sets(select=name)
+        self.status.set(f"Parameter set “{name}” saved in {path.name}.")
+
+    def _on_save_set(self) -> None:
+        name = self.vars["param_set"].get()
+        if name == NO_SET:
+            self._on_save_set_as()
+        else:
+            self._save(name)
+
+    def _on_save_set_as(self) -> None:
+        if self.terms is None:
+            return
+        name = simpledialog.askstring(
+            "Save parameter set", "Name of the parameter set:", parent=self.root
+        )
+        if not name or not name.strip():
+            return
+        name = name.strip()
+        if name in list_param_sets(self.terms.id) and not messagebox.askyesno(
+            "Overwrite", f"Replace the saved set “{name}”?", parent=self.root
+        ):
+            return
+        self._save(name)
+
+    def _on_load_set(self) -> None:
+        name = self.vars["param_set"].get()
+        if self.terms is None or name == NO_SET:
+            return
+        try:
+            params = load_param_set(self.terms.id, name)
+        except Exception as exc:
+            messagebox.showerror("Cannot load", str(exc), parent=self.root)
+            return
+        if params.snapshot in self.snapshot_files:
+            self.vars["snapshot"].set(params.snapshot)
+            self.snapshot = MarketSnapshot.load(self.snapshot_files[params.snapshot])
+            self._fill_rows(self.snap_tree, snapshot_rows(self.snapshot, self.terms))
+        else:
+            self.vars["snapshot"].set(NO_SNAPSHOT)
+            self.snapshot = None
+            self._fill_rows(self.snap_tree, [("Source", "manual input")])
+        self.vars["valuation_date"].set(params.valuation_date)
+        for f in MARKET_FIELDS:
+            self._set(f.key, getattr(params.market, f.key), f.percent)
+        self._set(MARKET_PRICE.key, params.market_price)
+        if params.conversion_mode in CONVERSION_MODES:
+            self.vars["conversion_mode"].set(params.conversion_mode)
+        if params.vol_choice in VOL_CHOICES:
+            self.vars["vol_choice"].set(params.vol_choice)
+        self.vars["note"].set(params.note)
+        self._apply_model(params.model)
+        self.set_info.set(f"Loaded “{name}”, saved {params.updated or 'n/a'}.")
+        self.status.set(f"Parameter set “{name}” loaded. Press Price.")
+
+    def _on_delete_set(self) -> None:
+        name = self.vars["param_set"].get()
+        if self.terms is None or name == NO_SET:
+            return
+        if not messagebox.askyesno("Delete", f"Delete the set “{name}”?", parent=self.root):
+            return
+        delete_param_set(self.terms.id, name)
+        self._refresh_sets()
+        self.status.set(f"Parameter set “{name}” deleted.")
+
     # ------------------------------------------------------------------ actions
 
     def _set_busy(self, busy: bool, message: str = "") -> None:
         super()._set_busy(busy, message)
         self.download_btn.configure(state="disabled" if busy else "normal")
+        for b in self.set_buttons:
+            b.configure(state="disabled" if busy else "normal")
 
     def _on_download(self) -> None:
         if self.busy or self.terms is None:

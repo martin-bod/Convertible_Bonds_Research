@@ -23,6 +23,10 @@ class MarketData:
     credit_spread
         Issuer credit spread ``r_c`` over ``r``, continuously compounded. The risky
         rate ``r + r_c`` discounts the bond floor and the TF cash component.
+    borrow_cost
+        Annual cost ``b`` of borrowing the share to short it (stock loan fee, net of
+        any rebate). The hedger's share drift is ``r − q − b``: the borrow cost acts
+        like an extra dividend yield on the share, never on the bond floor.
     """
 
     spot: float
@@ -30,6 +34,7 @@ class MarketData:
     rate: float
     dividend_yield: float = 0.0
     credit_spread: float = 0.0
+    borrow_cost: float = 0.0
 
     def __post_init__(self) -> None:
         require_positive("spot", self.spot)
@@ -37,6 +42,12 @@ class MarketData:
         require_finite("rate", self.rate)
         require_finite("dividend_yield", self.dividend_yield)
         require_finite("credit_spread", self.credit_spread)
+        require_finite("borrow_cost", self.borrow_cost)
+
+    @property
+    def equity_yield(self) -> float:
+        """Yield ``q + b`` paid away by the share in the hedger's drift ``r − q − b``."""
+        return self.dividend_yield + self.borrow_cost
 
     @property
     def risky_rate(self) -> float:
@@ -61,6 +72,7 @@ class MarketData:
         rate: float = 0.0,
         dividend_yield: float = 0.0,
         credit_spread: float = 0.0,
+        borrow_cost: float = 0.0,
     ) -> "MarketData":
         """Return a copy with additive bumps applied to the chosen inputs."""
         return replace(
@@ -70,4 +82,5 @@ class MarketData:
             rate=self.rate + rate,
             dividend_yield=self.dividend_yield + dividend_yield,
             credit_spread=self.credit_spread + credit_spread,
+            borrow_cost=self.borrow_cost + borrow_cost,
         )

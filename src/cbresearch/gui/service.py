@@ -106,11 +106,17 @@ class MarketInputs:
     rate: float = 0.04
     dividend_yield: float = 0.02
     credit_spread: float = 0.03
+    borrow_cost: float = 0.0
 
     def to_market(self) -> MarketData:
         """Build the :class:`MarketData` (validated by the library)."""
         return MarketData(
-            self.spot, self.volatility, self.rate, self.dividend_yield, self.credit_spread
+            spot=self.spot,
+            volatility=self.volatility,
+            rate=self.rate,
+            dividend_yield=self.dividend_yield,
+            credit_spread=self.credit_spread,
+            borrow_cost=self.borrow_cost,
         )
 
 
@@ -339,6 +345,7 @@ class Valuation:
             ("Risk-free rate r", f"{m.rate:.2%}"),
             ("Dividend yield q", f"{m.dividend_yield:.2%}"),
             ("Credit spread r_c", f"{m.credit_spread:.2%}"),
+            ("Borrow cost b (drift r − q − b)", f"{m.borrow_cost:.2%}"),
         ]
         diagnostics = [(k, _fmt(val)) for k, val in r.diagnostics.items()]
         return [

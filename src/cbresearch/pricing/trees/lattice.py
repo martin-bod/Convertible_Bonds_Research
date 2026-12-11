@@ -264,7 +264,7 @@ def _smoothed_last_step(
     strike = (redeem - conv_cash) / kappa
     if strike <= 0.0:
         return None
-    forward = spots * math.exp((market.rate - market.dividend_yield) * dt)
+    forward = spots * math.exp((market.rate - market.equity_yield) * dt)
     sd = market.volatility * math.sqrt(dt)
     d1 = (np.log(forward / strike) + 0.5 * sd * sd) / sd
     d2 = d1 - sd

@@ -3,7 +3,9 @@
 ```
 library/
 ├── edgar/<id>/      documents sources EDGAR (8-K, indenture, communiqués), tels que publiés
-└── terms/<id>.json  termes contractuels saisis depuis ces documents
+├── terms/<id>.json  termes contractuels saisis depuis ces documents
+└── params/<id>.json jeux de paramètres nommés (marché, coût d'emprunt, η, R, α…),
+                     créés et modifiés depuis CB Pricer Arb
 ```
 
 Un identifiant par obligation : `<TICKER>_<coupon>_<année d'échéance>`, par exemple `AMZN_0.75_2030`.
@@ -34,3 +36,6 @@ bond = terms.to_bond(date(2026, 12, 11))  # prix pour 100 de nominal
 
 `to_bond` ignore les clauses événementielles (conversion contingente, cleanup call,
 put sur changement de contrôle, make-whole) : voir `model_assumptions` dans chaque JSON.
+
+Guide complet des paramètres et de leur calibration :
+[`docs/guide/guide_pricer.md`](../docs/guide/guide_pricer.md).

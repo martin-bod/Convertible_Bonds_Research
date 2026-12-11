@@ -57,12 +57,8 @@ class TFEuropeanClosedForm:
         T = bond.maturity
         y = market.risky_rate
         strike = bond.maturity_conversion_strike
-        d1, d2 = d1_d2(
-            market.spot, strike, T, market.rate, market.dividend_yield, market.volatility
-        )
-        equity = (
-            bond.conversion_ratio * market.spot * math.exp(-market.dividend_yield * T) * ndtr(d1)
-        )
+        d1, d2 = d1_d2(market.spot, strike, T, market.rate, market.equity_yield, market.volatility)
+        equity = bond.conversion_ratio * market.spot * math.exp(-market.equity_yield * T) * ndtr(d1)
         early = [
             (t, c)
             for t, c in zip(bond.coupons.payment_times, bond.coupons.amounts, strict=True)

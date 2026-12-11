@@ -1,0 +1,36 @@
+{
+  "bond_id": "AMZN_0.75_2030",
+  "sets": {
+    "base case": {
+      "valuation_date": "2026-12-11",
+      "market": {
+        "spot": 252.38999938964844,
+        "volatility": 0.3730251966954178,
+        "rate": 0.044873982015892544,
+        "dividend_yield": 0.0,
+        "credit_spread": 0.0069,
+        "borrow_cost": 0.0025
+      },
+      "model": {
+        "model": "TF PDE (Crank–Nicolson)",
+        "n_steps": 1000,
+        "discounting": "risk_free",
+        "smoothing": true,
+        "call_treatment": "equity",
+        "n_space": 800,
+        "n_time": 500,
+        "constraints": "implicit",
+        "eta": 1.0,
+        "recovery": 0.4,
+        "recovery_basis": "face",
+        "alpha": 0.0
+      },
+      "market_price": null,
+      "conversion_mode": "Any time (contingent conditions ignored)",
+      "vol_choice": "Implied at the conversion price",
+      "snapshot": "2026-12-11",
+      "note": "Snapshot 2026-12-11; borrow 0.25% = general-collateral assumption (easy to borrow); hedge model eta=1, R=40% senior unsecured convention, alpha=0.",
+      "updated": "2026-12-12T00:16:33"
+    }
+  }
+}

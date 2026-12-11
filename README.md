@@ -105,7 +105,12 @@ Pick a bond of [`library/`](library/README.md) in the drop-down list: its terms 
 the term sheet and the market inputs from a saved snapshot in `data/market`, or from
 *Download today* (Yahoo Finance + FRED). The models, result panel and Greeks are those of
 `cbresearch-gui`. Enter a market price to see whether the bond is rich or cheap, with its
-implied volatility and implied credit spread.
+implied volatility and implied credit spread. Hand-set inputs (borrow cost, hedge-model
+η, R, α, …) are kept as named parameter sets in `library/params/<id>.json`
+(*Load / Save / Save as / Delete*).
+
+**User guide (French):** [`docs/guide/guide_pricer.md`](docs/guide/guide_pricer.md):
+every parameter, where it comes from, how to calibrate it and where it is saved.
 
 ## Documentation and notebooks
 

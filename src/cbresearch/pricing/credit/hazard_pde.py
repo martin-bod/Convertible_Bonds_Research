@@ -249,7 +249,7 @@ class HazardPDEPricer:
         m = self.model
         S = grid.spots
         p = m.hazard_rate(S, bond, market)
-        sigma, r, q = market.volatility, market.rate, market.dividend_yield
+        sigma, r, q = market.volatility, market.rate, market.equity_yield
         nu = r + p * m.eta - q - 0.5 * sigma**2
         op_v = BlackScholesOperator(sigma, nu, r + p, grid.dx, upwind=True)
         setup = _Setup(bond, terms, S, p, m, r, q)

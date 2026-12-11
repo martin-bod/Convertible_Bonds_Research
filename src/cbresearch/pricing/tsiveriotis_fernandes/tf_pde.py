@@ -194,7 +194,7 @@ class TFPDEPricer:
         events = event_times(bond)
         is_event = np.array([np.min(np.abs(events - t)) < _TIME_TOL for t in times])
 
-        sigma, r, q, y = market.volatility, market.rate, market.dividend_yield, market.risky_rate
+        sigma, r, q, y = market.volatility, market.rate, market.equity_yield, market.risky_rate
         nu = r - q - 0.5 * sigma**2
         op_c = BlackScholesOperator(sigma, nu, y, grid.dx)
         op_e = BlackScholesOperator(sigma, nu, r, grid.dx)

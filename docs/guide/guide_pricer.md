@@ -1,0 +1,243 @@
+# Guide d'utilisation du pricer de convertibles
+
+Ce guide explique comment utiliser les deux interfaces et la bibliothèque d'obligations
+réelles. Pour chaque paramètre, il dit d'où vient la valeur, comment la calibrer et où
+elle est enregistrée. Les notes de `docs/theory/` donnent les mathématiques. Ce guide
+traite de la pratique.
+
+---
+
+## 1. Les deux interfaces
+
+| | **CB Pricer** (`CB Pricer.app`, `cbresearch-gui`) | **CB Pricer Arb** (`CB Pricer Arb.app`, `cbresearch-arb`) |
+|---|---|---|
+| Usage | Tests libres, contrats théoriques | Obligations réelles de la bibliothèque, comparaison au marché |
+| Contrat | Saisi à la main (maturité, κ, coupon, call, put) | Chargé depuis `library/terms/<id>.json` |
+| Marché | Saisi à la main, ou exemples prédéfinis | Snapshot Yahoo + FRED, saisie manuelle, jeux de paramètres enregistrés |
+| Modèles, Greeks | Les 8 modèles, Greeks et profils | Identiques |
+| En plus | — | Prix de marché : riche ou cheap, vol implicite, spread implicite |
+
+Les deux raccourcis `.app` se trouvent à la racine du projet. Ils lancent le Python de
+`.venv` et doivent rester dans ce dossier. Pour les mettre dans le Dock, crée un alias
+(Cmd + Option + glisser). En cas de problème, les erreurs sont écrites dans
+`/tmp/cbresearch-gui.log` et `/tmp/cbresearch-arb.log`.
+
+Installation des dépendances optionnelles : `pip install -e ".[gui,market]"`.
+
+---
+
+## 2. CB Pricer Arb, pas à pas
+
+1. **Convertible** (colonne 1) : choisis l'obligation dans le menu déroulant. Les termes
+   principaux s'affichent : coupon, échéance, prix de conversion, déclencheur de conversion
+   contingente (CoCo), call, put et notation. À ce moment, le modèle est réinitialisé : TF PDE,
+   avec η = 1 et R fixé selon la séniorité pour le hedge model (§ 4).
+2. **Date de valorisation** et **mode de conversion** :
+   - *Any time* ignore les conditions de conversion contingente. C'est un peu optimiste
+     pour le porteur.
+   - *Free conversion period only* n'autorise la conversion qu'après la date de conversion
+     libre. C'est pessimiste.
+   - La vraie valeur se situe entre les deux.
+3. **Données de marché** (colonne 2) :
+   - choisis un **snapshot** enregistré, ou clique sur **Download today** pour télécharger
+     les données Yahoo + FRED, qui sont enregistrées dans `data/market/` ;
+   - choisis la **volatilité** : implicite au prix de conversion (recommandé), implicite
+     ATM, ou historique 1 an.
+4. **Marché** (colonne 3) : les champs remplis par le snapshot restent modifiables.
+   Le **coût d'emprunt b** n'est jamais rempli par un snapshot : il se saisit à la main.
+5. **Prix de marché** (facultatif) : un prix *clean* pour 100 de nominal. *Price* ajoute
+   alors la section « Market comparison » (§ 6).
+6. **Jeu de paramètres** : **Save as…** enregistre tous les choix sous un nom, **Load** les
+   recharge (§ 5).
+7. **Price**, puis **Greeks**.
+
+---
+
+## 3. Les paramètres : définition, source, calibration
+
+Notation : prix pour 100 de nominal, taux en continu. La dynamique de l'action vue par le
+couvreur est `dS/S = (r − q − b) dt + σ dW`. Avec le hedge model, l'action saute de
+`−η·S` au défaut.
+
+### 3.1 Marché
+
+| Paramètre | Rôle dans le modèle | Sous-jacent liquide | Sous-jacent peu liquide | Enregistré dans |
+|---|---|---|---|---|
+| **Spot S** | Valeur de conversion κS | Yahoo (clôture) | Idem, ou prix du jour saisi | snapshot, jeu |
+| **Volatilité σ** | Valeur de l'option de conversion. Paramètre dominant. | Implicite des options, **au prix de conversion**, échéance la plus proche de celle de la CB | Vol historique (souvent sous-estimée pour la CB), vol d'émetteurs comparables, ou **vol implicite tirée du prix de la CB** | snapshot, jeu |
+| **Taux sans risque r** | Actualisation, tendance de l'action | Treasuries Yahoo (13 semaines, 5 ans, 10 ans) interpolés à l'échéance | Idem | snapshot, jeu |
+| **Rendement du dividende q** | Tendance r − q − b | Dividendes des 12 derniers mois / spot | Idem, corrigé des annonces | snapshot, jeu |
+| **Spread de crédit r_c** | Plancher obligataire, partie cash du TF, intensité de défaut p0 = r_c/(1 − R) | Indice FRED ICE BofA OAS de la catégorie de notation | Obligations classiques de l'émetteur (TRACE), CDS, notation + ajustement, ou **spread implicite tiré du prix de la CB** | snapshot, jeu |
+| **Coût d'emprunt b** | Tendance r − q − b, comme un dividende supplémentaire. N'affecte pas le plancher. | Taux de prêt général, environ 0,25–0,5 % | Prime broker ou IB : souvent 2 à 20 %, **décisif** | jeu seulement (saisie manuelle) |
+| **Prix de marché** | Comparaison seulement | TRACE, broker | Idem | jeu |
+
+**Ordres de grandeur sur la CB Amazon au 11/12/2026 (TF PDE)** : +1 point de vol ≈ +0,52
+de prix. +1 % de coût d'emprunt ≈ −1,0. +1 bp de spread ≈ −0,019.
+
+**Choisir la vol.** Une CB est une option longue, en dehors de la monnaie à l'émission.
+La vol implicite *au prix de conversion*, sur l'échéance la plus longue disponible, est
+donc la bonne référence. La vol ATM surestime souvent à cause du skew. La vol historique
+est un repli, pas une référence.
+
+**Le coût d'emprunt dans les options.** Les vols implicites du snapshot sont calculées
+avec q = dividende et b = 0. Si le titre est difficile à emprunter, ce coût est déjà dans
+le prix des options, et la vol implicite est alors biaisée. Il faudra extraire b de la
+parité put-call (amélioration prévue).
+
+### 3.2 Hedge model (AFV, défaut de Poisson)
+
+Ces paramètres ne sont publiés nulle part, ni sur EDGAR, ni sur Yahoo, ni sur Bloomberg.
+Ce sont des **hypothèses de modèle**. Bloomberg OVCV a des champs équivalents, que
+l'utilisateur renseigne lui-même.
+
+| Paramètre | Signification | Valeur par défaut (CB Pricer Arb) | Comment la calibrer |
+|---|---|---|---|
+| **R, recouvrement** | Fraction récupérée au défaut | Selon la séniorité du term sheet : senior secured 60 %, **senior unsecured 40 %**, subordinated 20 % | Convention CDS ISDA (40 % / 20 %). Études de recouvrement par séniorité. Pour un émetteur en difficulté, prix des obligations proches du défaut. |
+| **Base de recouvrement** | R appliqué au nominal (`face`) ou à la composante obligataire (`bond_component`, AFV 4.13–4.14) | `face` | `face` est la convention des CDS et du droit des faillites (créance = nominal + coupons courus). `bond_component` est une variante d'AFV. |
+| **η, saut de l'action au défaut** | 1 = l'action tombe à zéro, 0 = l'action ne saute pas (défaut « partiel » d'AFV) | **1** | Observation : au défaut, l'action vaut presque zéro, donc η ≈ 0,9–1. Calibration fine : les puts longs très en dehors de la monnaie intègrent le saut vers zéro, et on calibre η avec σ sur le skew. |
+| **α, exposant de l'intensité** | p(S) = p0·(S/S_ref)^α, avec S_ref = prix de conversion. α < 0 : le risque de crédit monte quand l'action baisse. | **0** (intensité constante) | Historique : régression de log(spread) sur log(S), la pente donne α. Il faut un historique de spread **propre à l'émetteur** (CDS, obligations TRACE). L'indice FRED ne convient pas. Implicite : ajustement sur le skew des options, avec σ. Ordre de grandeur dans la littérature (Andersen–Buffum 2003) : −1 à −2. |
+
+**Quand ces paramètres comptent.** Pour un émetteur bien noté comme Amazon (AA), le défaut
+est lointain : η, R et α changent peu le prix, et TF et hedge model donnent des prix proches.
+Pour un émetteur high yield, dont la CB se traite près du plancher obligataire, ils sont
+décisifs. α en particulier modifie fortement le delta.
+
+**R et p0 sont liés.** p0 = r_c/(1 − R). À spread fixé, augmenter R augmente l'intensité
+de défaut : le prix bouge peu, c'est surtout la répartition entre défaut et recouvrement
+qui change. Le paramètre crédit vraiment observable reste le spread.
+
+### 3.3 Réglages numériques
+
+| Paramètre | Recommandation |
+|---|---|
+| Nœuds d'espace / pas de temps (PDE) | 800 / 500 pour le quotidien. 1600 / 1000 pour vérifier la convergence : l'écart doit être inférieur à 0,01. |
+| Pas des arbres N | 1000 ou plus, avec lissage du dernier pas |
+| Contraintes PDE (TF) | `implicit` par défaut (AFV, annexe A.1 : problème de complémentarité résolu par pénalisation). `projection` est plus rapide mais moins précis près des frontières d'exercice. |
+
+---
+
+## 4. Valeurs par défaut à la sélection d'une obligation
+
+À chaque changement d'obligation dans CB Pricer Arb :
+- modèle TF PDE 800 × 500 ;
+- hedge model : η = 1, R selon la séniorité (`rank` du term sheet), α = 0, base `face` ;
+- coût d'emprunt 0, prix de marché vide, note vide ;
+- snapshot le plus récent : il remplit spot, σ, r, q et r_c.
+
+Un jeu de paramètres enregistré remplace toutes ces valeurs quand on clique sur **Load**.
+
+---
+
+## 5. Jeux de paramètres
+
+Les jeux sont enregistrés dans `library/params/<id>.json`, un fichier par obligation,
+avec plusieurs jeux nommés par fichier (par exemple « base case », « stress crédit »,
+« borrow spécial »).
+
+| Bouton | Effet |
+|---|---|
+| **Load** | Recharge tout : date, marché, prix de marché, modes, modèle et réglages, note, snapshot d'origine |
+| **Save** | Écrase le jeu sélectionné, ou fait *Save as…* si aucun n'est sélectionné |
+| **Save as…** | Enregistre sous un nouveau nom (demande confirmation si le nom existe déjà) |
+| **Delete** | Supprime le jeu (avec confirmation) |
+
+**Contenu d'un jeu** : `valuation_date`, `market` (spot, volatility, rate, dividend_yield,
+credit_spread, borrow_cost), `market_price`, `model` (modèle, réglages numériques, η, R,
+α, base de recouvrement), `conversion_mode`, `vol_choice`, `snapshot`, `note`, `updated`.
+
+**Règles :**
+- choisir un autre snapshot ou un autre type de vol met à jour spot, σ, r, q et r_c,
+  **jamais** le coût d'emprunt ;
+- les valeurs sont enregistrées telles qu'affichées dans le formulaire, par exemple
+  37,3025 % pour σ ;
+- le fichier JSON se modifie aussi à la main. Une clé manquante prend sa valeur par
+  défaut, une clé inconnue est ignorée ;
+- le fichier est versionné avec Git, ce qui garde l'historique de tes hypothèses.
+
+**Bonne pratique** : écrire dans la *note* d'où vient chaque valeur saisie à la main,
+par exemple « borrow 3 % : quote IB du 12/12 » ou « α = −1,5 : régression CDS 2 ans ».
+
+---
+
+## 6. Comparaison au marché (riche ou cheap)
+
+Avec un prix de marché, *Price* affiche :
+- **Market − model** : positif, l'obligation est *riche* (chère) ; négatif, elle est *cheap* ;
+- **Volatilité implicite** : le σ qui redonne le prix de marché, les autres paramètres
+  étant fixés. L'écart avec la vol des options est le signal d'arbitrage de volatilité ;
+- **Spread implicite** : le r_c qui redonne le prix, σ étant fixé (cherché entre 0 et 30 %).
+
+**On ne peut tirer qu'un seul paramètre implicite d'un seul prix.** La vol implicite
+suppose le spread juste, et le spread implicite suppose la vol juste. La pratique des desks
+est de fixer le crédit (CDS, obligations classiques, comparables) et de lire la vol
+implicite, ou l'inverse pour un émetteur sans options.
+
+**Exemple, CB Amazon au 11/12/2026, prix hypothétique 100** (TF, σ = 37,3 %, r_c = 0,69 %) :
+
+| Coût d'emprunt | Modèle | Market − model | Vol implicite |
+|---|---|---|---|
+| 0 % | 102,51 | −2,51 (cheap) | 32,45 % |
+| 0,5 % | 101,95 | −1,95 (cheap) | 33,49 % |
+
+---
+
+## 7. Dividendes : ce qui est modélisé, ce qui ne l'est pas
+
+**Aujourd'hui** : un **rendement continu** q = dividendes des 12 derniers mois / spot,
+appliqué sur toute la vie de l'obligation. Il est modifiable à la main, par exemple pour
+mettre un rendement *anticipé*.
+
+**Ce qui manque** (améliorations prévues) :
+1. **Dividendes discrets aux dates prévues.** Chaque dividende fait chuter l'action de D à
+   sa date de détachement. Dans la PDE, cela correspond à la condition
+   V(S, t⁻) = V(S − D, t⁺), avec une interpolation sur la grille. Les prévisions viennent
+   de l'historique, des annonces, ou de la parité put-call des options. Pour un émetteur
+   qui verse peu ou pas de dividende (Amazon), l'effet est nul.
+2. **Protection contre les dividendes.** L'indenture (pour Amazon, la section 14.04(d))
+   prévoit souvent un ajustement du ratio de conversion pour tout
+   dividende au-delà d'un seuil. Avec une protection totale, le porteur est compensé et
+   l'on price avec q limité au seuil. Sans protection, avec le q complet. L'effet est
+   important pour les émetteurs à fort dividende. Il faudra ajouter la clause au term sheet
+   (`dividend_protection`) et l'intégrer au modèle.
+
+Pour Amazon, la clause n'a pas encore été lue : elle figure dans `to_verify` du term sheet.
+
+---
+
+## 8. Ajouter une obligation à la bibliothèque
+
+Voir [`library/README.md`](../../library/README.md). En résumé :
+1. Trouver le 8-K de clôture sur EDGAR : l'indenture est l'Exhibit 4.1.
+2. Copier `library/terms/AMZN_0.75_2030.json` et le remplir. Renseigner `rank`
+   (séniorité, qui sert à fixer R) et `credit_rating` (catégorie FRED : AAA, AA, A, BBB,
+   BB, B). Lister ce qui reste à vérifier dans `to_verify`.
+3. `export SEC_USER_AGENT="Prénom Nom email"` puis `python scripts/fetch_edgar.py <id>`.
+4. Ouvrir CB Pricer Arb : l'obligation apparaît dans le menu. Faire *Download today*,
+   régler les paramètres, puis *Save as…*.
+
+---
+
+## 9. Limites connues et feuille de route
+
+| Limite | Effet | Prévu |
+|---|---|---|
+| Conversion contingente ignorée ou approchée | Encadrement entre *any time* et *free period* | Barrière de conversion dans la PDE |
+| Vol plate, courbes de taux et de crédit plates | Skew et structure par terme ignorés | Surface de vol, courbes |
+| Dividendes en rendement continu, sans protection | Voir § 7 | Dividendes discrets, clause de protection |
+| Coût d'emprunt saisi à la main | — | Taux IB via l'API, b implicite par parité put-call |
+| Pas de prix de marché automatique | Saisie manuelle | TRACE |
+| Clauses événementielles (cleanup call, put sur changement de contrôle, make-whole) | Non modélisées | Make-whole en scénario |
+| Pas de P&L de couverture | La comparaison est statique | Simulateur delta-hedge : portage, frais d'emprunt, coûts de transaction, vol de point mort |
+
+---
+
+## 10. Dépannage
+
+| Symptôme | Cause et solution |
+|---|---|
+| Le raccourci n'ouvre rien | Lire `/tmp/cbresearch-*.log`. Le `.app` doit rester à la racine du projet. |
+| *Download today* échoue | Pas de réseau, ou Yahoo a changé son format : mettre à jour avec `pip install -U yfinance` |
+| `CERTIFICATE_VERIFY_FAILED` | Python de python.org sans certificats : `pip install certifi` (déjà dans l'extra `market`) |
+| La SEC refuse le téléchargement | `SEC_USER_AGENT` absent ou sans email |
+| « Implied volatility: outside 1%–200% » | Le prix de marché est hors de portée du modèle (sous le plancher, ou au-dessus de toute vol raisonnable) : vérifier le prix, le spread et le coût d'emprunt |
+| « Implied credit spread: outside 0–30% » | Il faudrait un spread négatif (obligation riche) : lire plutôt la vol implicite |
