@@ -1,0 +1,254 @@
+# Convertible bond pricer: user guide
+
+This guide explains how to use the two desktop interfaces and the library of real
+convertible bonds. For every input it says where the value comes from, how to calibrate
+it and where it is saved. The notes in [`docs/theory/`](../theory/index.md) give the
+mathematics; this guide is about practice.
+
+*Version française : [`user_guide_fr.md`](user_guide_fr.md).*
+
+---
+
+## 1. Getting started
+
+```bash
+git clone https://github.com/martin-bod/Convertible_Bonds_Research.git
+cd Convertible_Bonds_Research
+python -m venv .venv && source .venv/bin/activate      # Python 3.12 or later
+pip install -e ".[gui,market]"
+cbresearch-gui      # free-form tests
+cbresearch-arb      # real bonds of library/, compared with the market
+```
+
+On macOS you can wrap either command in a double-clickable app (Script Editor → *Export
+as application*, or `osacompile`) that runs `.venv/bin/cbresearch-arb` from the project
+folder.
+
+## 2. The two interfaces
+
+| | **CB Pricer** (`cbresearch-gui`) | **CB Pricer Arb** (`cbresearch-arb`) |
+|---|---|---|
+| Use | Free-form tests, theoretical contracts | Real bonds of the library, comparison with the market |
+| Contract | Typed in (maturity, κ, coupon, call, put) | Loaded from `library/terms/<id>.json` |
+| Market | Typed in, or built-in examples | Yahoo + FRED snapshot, hand-set values, saved parameter sets |
+| Models, Greeks | All 8 models, Greeks and profiles against S | Same |
+| Extra | — | Market price → rich/cheap, implied volatility, implied credit spread |
+
+Both share the same pricing back end, so a price in one is reproducible in the other.
+
+---
+
+## 3. CB Pricer Arb, step by step
+
+1. **Convertible** (column 1): pick the bond in the drop-down list. The main terms are
+   shown: coupon, maturity, conversion price, contingent conversion (CoCo) trigger,
+   calls, puts and rating. The model is reset to TF PDE, with η = 1 and R set from
+   the seniority for the hedge model (§ 5).
+2. **Valuation date** and **conversion mode**:
+   - *Any time* ignores the contingent conversion conditions. It is slightly
+     optimistic for the holder.
+   - *Free conversion period only* allows conversion only after the free conversion
+     date. It is pessimistic.
+   - The true value lies between the two.
+3. **Market data** (column 2):
+   - pick a saved **snapshot**, or press **Download today** (Yahoo + FRED; saved in
+     `data/market/`);
+   - pick the **volatility**: implied at the conversion price (recommended),
+     implied at the money, or 1-year historical.
+4. **Market** (column 3): the fields filled by the snapshot stay editable. The **borrow
+   cost b** is never filled by a snapshot: it is set by hand.
+5. **Market price** (optional): a *clean* price per 100 of nominal. *Price* then adds a
+   "Market comparison" section (§ 7).
+6. **Parameter set**: **Save as…** keeps every choice under a name, **Load** brings it
+   back (§ 6).
+7. **Price**, then **Greeks**.
+
+---
+
+## 4. Inputs: meaning, source, calibration
+
+Notation: prices per 100 of nominal, continuously compounded rates. The share seen by
+the hedger follows `dS/S = (r − q − b) dt + σ dW`; in the hedge model it also jumps by
+`−η·S` on default.
+
+### 4.1 Market
+
+| Input | Role in the model | Liquid underlying | Illiquid underlying | Saved in |
+|---|---|---|---|---|
+| **Spot S** | Conversion value κS | Yahoo (last close) | Same, or a hand-set price | snapshot, set |
+| **Volatility σ** | Value of the conversion option. The dominant input. | Option-implied, **at the conversion price**, longest expiry before the bond maturity | Historical vol (often too low for a CB), implied vol of comparable issuers, or the **vol implied by the CB price** | snapshot, set |
+| **Risk-free rate r** | Discounting and share drift | Treasury yields from Yahoo (13 weeks, 5 years, 10 years) interpolated at maturity | Same | snapshot, set |
+| **Dividend yield q** | Drift r − q − b | Trailing 12-month dividends / spot | Same, corrected for announcements | snapshot, set |
+| **Credit spread r_c** | Bond floor, TF cash component, hazard rate p0 = r_c / (1 − R) | ICE BofA OAS of the rating bucket (FRED) | Issuer's straight bonds (TRACE), CDS, rating plus an adjustment, or the **spread implied by the CB price** | snapshot, set |
+| **Borrow cost b** | Drift r − q − b, like an extra dividend. Does not affect the bond floor. | General collateral, about 0.25–0.5% | Prime broker or Interactive Brokers: often 2–20%, **decisive** | set only (hand-set) |
+| **Market price** | Comparison only | TRACE, broker | Same | set |
+
+**Orders of magnitude, Amazon 0.75% 2030 on 2026-12-11 (TF PDE):** +1 vol point ≈ +0.52 of
+price; +1% borrow cost ≈ −1.0; +1 bp of spread ≈ −0.019.
+
+**Choosing the volatility.** A convertible is a long-dated option, out of the money at
+issue. The implied vol *at the conversion price*, on the longest available expiry, is the
+right reference. At-the-money vol often overstates it because of the skew. Historical vol
+is a fallback, not a reference.
+
+**Borrow cost hidden in option prices.** Snapshot implied vols are computed with q = the
+dividend yield and b = 0. For a hard-to-borrow stock the borrow cost is already in the
+option prices, which biases the implied vol. Extracting b from put-call parity is
+planned.
+
+### 4.2 Hedge model (AFV 2003, Poisson default)
+
+These inputs are not published anywhere: not in EDGAR filings, not on Yahoo, not on
+Bloomberg. They are **model assumptions**. Bloomberg OVCV has equivalent fields that the
+user fills in.
+
+| Input | Meaning | Default (CB Pricer Arb) | How to calibrate |
+|---|---|---|---|
+| **R, recovery** | Fraction recovered on default | From the term sheet's seniority: senior secured 60%, **senior unsecured 40%**, subordinated 20% | ISDA CDS conventions (40% / 20%); recovery studies by seniority; for a distressed issuer, the prices of its bonds near default |
+| **Recovery basis** | R applied to the face value (`face`) or to the bond component (`bond_component`, AFV eqs. 4.13–4.14) | `face` | `face` is the CDS and bankruptcy-law convention (claim = face + accrued) |
+| **η, share jump on default** | 1 = the share falls to zero; 0 = no jump (AFV "partial default") | **1** | In practice the share is worth almost nothing after default, so η ≈ 0.9–1. Finer: long-dated deep out-of-the-money puts price the jump to zero; fit η together with σ on the skew. |
+| **α, hazard exponent** | p(S) = p0 · (S / S_ref)^α, S_ref = conversion price. α < 0: credit risk rises as the share falls. | **0** (constant hazard) | Historical: regress log(spread) on log(S); the slope is α. Needs an **issuer-specific** spread history (CDS, bonds on TRACE); a rating index will not do. Implied: fit to the option skew together with σ. Typical values in the literature (Andersen–Buffum 2003): −1 to −2. |
+
+**When they matter.** For a high-grade issuer such as Amazon (AA), default is remote: η, R
+and α barely move the price, and TF and the hedge model agree closely. For a high-yield
+issuer whose convertible trades near its bond floor they are decisive, and α in
+particular changes the delta a lot.
+
+**R and p0 are linked.** p0 = r_c / (1 − R). For a fixed spread, a higher R means a higher
+hazard rate: the price barely moves; what changes is the split between default and
+recovery. The observable credit input remains the spread.
+
+### 4.3 Numerical settings
+
+| Setting | Recommendation |
+|---|---|
+| PDE space nodes / time steps | 800 / 500 for daily use; 1600 / 1000 to check convergence (the difference should be below 0.01) |
+| Tree steps N | 1000 or more, with last-step smoothing |
+| PDE constraints (TF) | `implicit` by default (AFV appendix A.1: linear complementarity problem solved by penalty iteration). `projection` is faster but less accurate near the exercise boundaries. |
+
+---
+
+## 5. Defaults when a bond is selected
+
+Every time the bond changes in CB Pricer Arb:
+- model TF PDE 800 × 500;
+- hedge model: η = 1, R from the seniority (`rank` in the term sheet), α = 0, basis `face`;
+- borrow cost 0, market price empty, note empty;
+- most recent snapshot, which fills S, σ, r, q and r_c.
+
+**Load** on a saved parameter set replaces all of these.
+
+---
+
+## 6. Parameter sets
+
+Sets are saved in `library/params/<id>.json`: one file per bond, several named sets per
+file (for example "base case", "credit stress", "special borrow").
+
+| Button | Effect |
+|---|---|
+| **Load** | Restores everything: date, market, market price, modes, model and settings, note, source snapshot |
+| **Save** | Overwrites the selected set, or acts as *Save as…* when none is selected |
+| **Save as…** | Saves under a new name (asks before replacing an existing one) |
+| **Delete** | Removes the set (asks for confirmation) |
+
+**Content of a set:** `valuation_date`, `market` (spot, volatility, rate, dividend_yield,
+credit_spread, borrow_cost), `market_price`, `model` (model, numerical settings, η, R, α,
+recovery basis), `conversion_mode`, `vol_choice`, `snapshot`, `note`, `updated`.
+
+**Rules:**
+- picking another snapshot or volatility type updates S, σ, r, q and r_c, **never** the
+  borrow cost;
+- values are saved as shown in the form (for example σ = 37.3025%);
+- the JSON file can be edited by hand. A missing key takes its default and an unknown
+  key is ignored;
+- the file is versioned with Git, so the history of your assumptions is kept.
+
+**Good practice:** write in the *note* where every hand-set value comes from, for
+example "borrow 3%: IB quote 2026-12-12" or "α = −1.5: 2-year CDS regression".
+
+---
+
+## 7. Comparison with the market (rich or cheap)
+
+With a market price, *Price* shows:
+- **Market − model**: positive means the bond is *rich* (expensive); negative means
+  *cheap*;
+- **Implied volatility**: the σ that reproduces the market price, all other inputs
+  fixed. Its gap to the option-implied vol is the volatility-arbitrage signal;
+- **Implied credit spread**: the r_c that reproduces the price, σ fixed (searched in
+  0–30%).
+
+**One price gives one implied input.** The implied vol assumes the spread is right, and
+the implied spread assumes the vol is right. Desks fix the credit (CDS, straight bonds,
+comparables) and read the implied vol, or the other way round for an issuer without
+listed options.
+
+**Example: Amazon 0.75% 2030 on 2026-12-11, hypothetical price 100** (TF, σ = 37.3%,
+r_c = 0.69%):
+
+| Borrow cost | Model | Market − model | Implied vol |
+|---|---|---|---|
+| 0% | 102.51 | −2.51 (cheap) | 32.45% |
+| 0.5% | 101.95 | −1.95 (cheap) | 33.49% |
+
+---
+
+## 8. Dividends: what is modelled and what is not
+
+**Today:** a **continuous yield** q = trailing 12-month dividends / spot, applied over the
+whole life of the bond. It can be overridden by hand, for example with an *expected*
+yield.
+
+**Not yet modelled** (planned):
+1. **Discrete dividends on forecast dates.** The share drops by D on each ex-date. In the
+   PDE this is the jump condition V(S, t⁻) = V(S − D, t⁺), with interpolation on the
+   grid. Forecasts come from history, announcements or option put-call parity. There is
+   no effect for issuers that pay little or nothing (Amazon).
+2. **Dividend protection.** Indentures often adjust the conversion ratio for dividends
+   above a threshold (for Amazon, Section 14.04(d)). With full protection the holder is
+   compensated and the bond is priced with q capped at the threshold; without it, with
+   the full q. The effect is large for high-dividend issuers. The clause will be added to
+   the term sheet (`dividend_protection`) and to the model.
+
+---
+
+## 9. Adding a bond to the library
+
+See [`library/README.md`](../../library/README.md). In short:
+1. Find the closing filing. For US issuers it is the 8-K on EDGAR, with the indenture as
+   Exhibit 4.1. For European issuers it is the offering memorandum or terms and
+   conditions on the issuer's website.
+2. Copy `library/terms/AMZN_0.75_2030.json` and fill it in. Set `rank` (seniority, which
+   drives R) and `credit_rating` (FRED bucket: AAA, AA, A, BBB, BB, B). List what is
+   still unchecked in `to_verify`.
+3. `export SEC_USER_AGENT="Name email"`, then `python scripts/fetch_edgar.py <id>`.
+4. Open CB Pricer Arb: the bond is in the list. *Download today*, set the inputs, then
+   *Save as…*.
+
+---
+
+## 10. Known limits and roadmap
+
+| Limit | Effect | Planned |
+|---|---|---|
+| Contingent conversion ignored or bounded | Bracketed between *any time* and *free period* | Conversion barrier in the PDE |
+| Flat vol, flat rate and credit curves | Skew and term structure ignored | Vol surface, curves |
+| Dividends as a continuous yield, no protection | See § 8 | Discrete dividends, protection clause |
+| Borrow cost set by hand | — | IB API rate; implied b from put-call parity |
+| No automatic market price | Typed in | TRACE |
+| Event-driven clauses (cleanup call, fundamental-change put, make-whole) | Not modelled | Make-whole as a scenario |
+| No hedging P&L | The comparison is static | Delta-hedge simulator: carry, borrow fees, transaction costs, break-even vol |
+
+---
+
+## 11. Troubleshooting
+
+| Symptom | Cause and fix |
+|---|---|
+| A launcher app does nothing | Read `/tmp/cbresearch-*.log`. The `.app` must stay in the project folder. |
+| *Download today* fails | No network, or Yahoo changed its format: `pip install -U yfinance` |
+| `CERTIFICATE_VERIFY_FAILED` | python.org build without root certificates: `pip install certifi` (included in the `market` extra) |
+| The SEC refuses the download | `SEC_USER_AGENT` missing or without an email address |
+| "Implied volatility: outside 1%–200%" | The market price is out of the model's reach (below the floor, or above any sensible vol): check the price, the spread and the borrow cost |
+| "Implied credit spread: outside 0–30%" | A negative spread would be needed (rich bond): read the implied vol instead |

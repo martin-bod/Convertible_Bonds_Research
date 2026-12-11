@@ -26,8 +26,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Convention recovery by seniority (`TermSheet.default_recovery`: 60% senior secured,
   40% senior unsecured, 20% subordinated); CB Pricer Arb starts the hedge model at η = 1
   and this R.
-- User guide `docs/guide/guide_pricer.md` (French): parameters, sources, calibration,
-  parameter sets, market comparison, dividends, limits.
+- User guide `docs/guide/user_guide.md` (English, French copy in `user_guide_fr.md`):
+  inputs, sources, calibration, parameter sets, market comparison, dividends, limits.
 - Project scaffolding: packaging (`pyproject.toml`), linting (ruff), static typing (mypy --strict),
   test suite (pytest, hypothesis), pre-commit hooks and GitHub Actions CI.
 - Domain model: `ConvertibleBond` (coupons, calls with optional soft-call trigger, puts,

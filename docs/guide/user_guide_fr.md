@@ -1,5 +1,7 @@
 # Guide d'utilisation du pricer de convertibles
 
+*English version: [`user_guide.md`](user_guide.md).*
+
 Ce guide explique comment utiliser les deux interfaces et la bibliothèque d'obligations
 réelles. Pour chaque paramètre, il dit d'où vient la valeur, comment la calibrer et où
 elle est enregistrée. Les notes de `docs/theory/` donnent les mathématiques. Ce guide
@@ -206,7 +208,7 @@ Pour Amazon, la clause n'a pas encore été lue : elle figure dans `to_verify` d
 
 ## 8. Ajouter une obligation à la bibliothèque
 
-Voir [`library/README.md`](../../library/README.md). En résumé :
+Voir [`library/README.md`](../../library/README.md) (en anglais). En résumé :
 1. Trouver le 8-K de clôture sur EDGAR : l'indenture est l'Exhibit 4.1.
 2. Copier `library/terms/AMZN_0.75_2030.json` et le remplir. Renseigner `rank`
    (séniorité, qui sert à fixer R) et `credit_rating` (catégorie FRED : AAA, AA, A, BBB,

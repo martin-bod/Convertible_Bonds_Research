@@ -1,41 +1,41 @@
-# Bibliothèque de convertibles réelles
+# Library of real convertible bonds
 
 ```
 library/
-├── edgar/<id>/      documents sources EDGAR (8-K, indenture, communiqués), tels que publiés
-├── terms/<id>.json  termes contractuels saisis depuis ces documents
-└── params/<id>.json jeux de paramètres nommés (marché, coût d'emprunt, η, R, α…),
-                     créés et modifiés depuis CB Pricer Arb
+├── edgar/<id>/      source filings (8-K, indenture, press releases), as published
+├── terms/<id>.json  contractual terms read from those filings
+└── params/<id>.json named parameter sets (market, borrow cost, η, R, α…),
+                     created and edited in CB Pricer Arb
 ```
 
-Un identifiant par obligation : `<TICKER>_<coupon>_<année d'échéance>`, par exemple `AMZN_0.75_2030`.
+One id per bond: `<TICKER>_<coupon>_<maturity year>`, for example `AMZN_0.75_2030`.
 
-## Ajouter une obligation
+## Adding a bond
 
-1. Trouver le 8-K de clôture de l'émission sur EDGAR (Items 8.01/9.01 ou 1.01/2.03).
-   L'indenture (Exhibit 4.1) contient tous les termes. Les communiqués (Exhibit 99.x)
-   les résument.
-2. Copier un JSON existant de `terms/`, le remplir, et lister les documents dans
-   `sources` (URL + nom du fichier local).
-3. Télécharger les documents :
+1. Find the closing filing of the issue. For US issuers, the 8-K on EDGAR (Items
+   8.01/9.01 or 1.01/2.03): the indenture (Exhibit 4.1) holds every term and the press
+   releases (Exhibit 99.x) summarise them. For other issuers, the offering memorandum or
+   terms and conditions published by the issuer.
+2. Copy an existing JSON of `terms/`, fill it in and list the documents in `sources`
+   (URL + local file name). Put every field not yet checked in `to_verify`.
+3. Download the documents:
    ```bash
-   export SEC_USER_AGENT="Prénom Nom email@exemple.com"   # exigé par la SEC
+   export SEC_USER_AGENT="Firstname Lastname email@example.com"   # required by the SEC
    python scripts/fetch_edgar.py <id>
    ```
-4. Vérifier les champs listés dans `to_verify` en lisant les documents, puis les retirer.
+4. Check the fields listed in `to_verify` against the documents, then remove them.
 
-## Utiliser un term sheet
+## Using a term sheet
 
 ```python
 from datetime import date
 from cbresearch.instruments.library import load_terms
 
 terms = load_terms("AMZN_0.75_2030")
-bond = terms.to_bond(date(2026, 12, 11))  # prix pour 100 de nominal
+bond = terms.to_bond(date(2026, 12, 11))  # prices per 100 of nominal
 ```
 
-`to_bond` ignore les clauses événementielles (conversion contingente, cleanup call,
-put sur changement de contrôle, make-whole) : voir `model_assumptions` dans chaque JSON.
+`to_bond` builds the coupons and the conversion window. Event-driven clauses (contingent conversion, cleanup call, fundamental-change put,
+make-whole) are not modelled: see `model_assumptions` in each JSON.
 
-Guide complet des paramètres et de leur calibration :
-[`docs/guide/guide_pricer.md`](../docs/guide/guide_pricer.md).
+Full guide to the inputs and their calibration: [`docs/guide/user_guide.md`](../docs/guide/user_guide.md).

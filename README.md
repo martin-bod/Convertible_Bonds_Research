@@ -109,8 +109,9 @@ implied volatility and implied credit spread. Hand-set inputs (borrow cost, hedg
 η, R, α, …) are kept as named parameter sets in `library/params/<id>.json`
 (*Load / Save / Save as / Delete*).
 
-**User guide (French):** [`docs/guide/guide_pricer.md`](docs/guide/guide_pricer.md):
-every parameter, where it comes from, how to calibrate it and where it is saved.
+**User guide:** [`docs/guide/user_guide.md`](docs/guide/user_guide.md)
+(French: [`user_guide_fr.md`](docs/guide/user_guide_fr.md)): every input, where it comes
+from, how to calibrate it and where it is saved.
 
 ## Documentation and notebooks
 
