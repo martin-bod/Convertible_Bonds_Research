@@ -83,7 +83,7 @@ class ArbApp(PricerApp):
             top.columnconfigure(c, weight=1, uniform="inputs")
         top.rowconfigure(0, weight=1)
 
-        ttk.Style(self.root).configure("Verify.TLabel", background=YELLOW)
+        ttk.Style(self.root).configure("Verify.TLabel", background=YELLOW, foreground="black")
 
         bond = ttk.LabelFrame(top, text="Convertible (library)", padding=8)
         bond.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
@@ -95,7 +95,7 @@ class ArbApp(PricerApp):
         self._entry(bond, 1, Field("valuation_date", "Valuation date", "YYYY-MM-DD"))
         self._combo(bond, 2, "conversion_mode", "Conversion", list(CONVERSION_MODES))
         self.terms_tree = self._info_tree(bond, 3, 9)
-        self.terms_tree.tag_configure("verify", background=YELLOW)
+        self.terms_tree.tag_configure("verify", background=YELLOW, foreground="black")
         self.terms_tree.tag_configure("section", font=("TkDefaultFont", 12, "bold"))
         legend = ttk.Frame(bond)
         legend.grid(row=4, column=0, columnspan=3, sticky="w", pady=(4, 0))
