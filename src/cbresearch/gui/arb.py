@@ -96,7 +96,10 @@ class ArbApp(PricerApp):
             top.columnconfigure(c, weight=1, uniform="inputs")
         top.rowconfigure(0, weight=1)
 
-        ttk.Style(self.root).configure("Verify.TLabel", background=YELLOW, foreground="black")
+        style = ttk.Style(self.root)
+        style.configure("Verify.TLabel", background=YELLOW, foreground="black")
+        # the theme's label colour (macOS: white in dark mode, black in light mode)
+        self.label_text = str(style.lookup("TLabel", "foreground")) or "black"
 
         bond = ttk.LabelFrame(top, text="Convertible (library)", padding=8)
         bond.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
@@ -229,7 +232,10 @@ class ArbApp(PricerApp):
                 tree.insert(head, "end", text=key, values=(why,), tags=("verify",))
         flagged_fields = set(vm.fields) | set(gaps)
         for key, widget in self.labels.items():
-            widget.configure(style="Verify.TLabel" if key in flagged_fields else "TLabel")
+            if key in flagged_fields:
+                widget.configure(style="Verify.TLabel", foreground="black")
+            else:
+                widget.configure(style="", foreground=self.label_text)
         for key, entry in self.entries.items():
             if not isinstance(entry, tk.Entry) or key not in self.entry_colors:
                 continue
