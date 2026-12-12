@@ -2,8 +2,8 @@
 
 Layout
 ------
-* Top half: contract, clauses, market and model inputs, with the *Price* and
-  *Greeks* buttons.
+* Top: contract, clauses, market and model inputs, with the *Price* and
+  *Greeks* buttons, at their natural height.
 * Bottom left: pricing result with every useful quantity and the inputs used.
 * Bottom right: Greeks, one tab per Greek with its profile against the spot.
 
@@ -120,8 +120,11 @@ class PricerApp:
         self.busy = False
 
         root.title("cbresearch — convertible bond pricer")
-        root.geometry("1440x940")
-        root.minsize(1150, 760)
+        # fit the screen (e.g. a 13" laptop): the inputs keep their natural height
+        width = min(1440, root.winfo_screenwidth() - 40)
+        height = min(940, root.winfo_screenheight() - 80)
+        root.geometry(f"{width}x{height}+20+20")
+        root.minsize(min(1150, width), min(700, height))
         style = ttk.Style(root)
         style.configure("Big.TLabel", font=("TkDefaultFont", 22, "bold"))
         style.configure("Title.TLabel", font=("TkDefaultFont", 12, "bold"))
@@ -129,8 +132,8 @@ class PricerApp:
 
         outer = ttk.Frame(root, padding=8)
         outer.pack(fill="both", expand=True)
-        outer.rowconfigure(0, weight=1, uniform="half")
-        outer.rowconfigure(1, weight=1, uniform="half")
+        outer.rowconfigure(0, weight=0)  # inputs: natural height, buttons never cut
+        outer.rowconfigure(1, weight=1)  # results and Greeks take the rest
         outer.columnconfigure(0, weight=1)
 
         self._build_inputs(outer)
