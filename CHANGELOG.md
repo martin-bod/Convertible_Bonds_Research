@@ -34,6 +34,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   options fall back to the historical volatility.
 - GUIs: Delta also shown in percent of the conversion shares (Δ/κ, hedge ratio) next to
   Delta in the summary, in the Delta tab, and as a right-hand axis of the Delta profile.
+- CB Pricer Arb paints in yellow the term rows and form fields concerned by the term
+  sheet's `to_verify` entries and the inputs still missing (borrow cost, market price,
+  historical-vol fallback), with *To verify* and *Input needed* lists under the terms.
 - User guide `docs/guide/user_guide.md` (English, French copy in `user_guide_fr.md`):
   inputs, sources, calibration, parameter sets, market comparison, dividends, limits.
 - Project scaffolding: packaging (`pyproject.toml`), linting (ruff), static typing (mypy --strict),

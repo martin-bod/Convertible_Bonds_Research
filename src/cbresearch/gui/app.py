@@ -114,6 +114,7 @@ class PricerApp:
         self.vars: dict[str, tk.StringVar] = {}
         self.flags: dict[str, tk.BooleanVar] = {}
         self.entries: dict[str, ttk.Entry] = {}
+        self.labels: dict[str, ttk.Label] = {}
         self.valuation: Valuation | None = None
         self.events: queue.Queue[tuple[str, Any]] = queue.Queue()
         self.busy = False
@@ -151,7 +152,9 @@ class PricerApp:
     # ------------------------------------------------------------------ building
 
     def _entry(self, parent: tk.Misc, row: int, f: Field) -> None:
-        ttk.Label(parent, text=f.label).grid(row=row, column=0, sticky="w", pady=2)
+        label = ttk.Label(parent, text=f.label)
+        label.grid(row=row, column=0, sticky="w", pady=2)
+        self.labels[f.key] = label
         var = self.vars.setdefault(f.key, tk.StringVar())
         entry = ttk.Entry(parent, textvariable=var, width=11, justify="right")
         entry.grid(row=row, column=1, sticky="ew", padx=4, pady=2)
@@ -170,7 +173,9 @@ class PricerApp:
     def _combo(
         self, parent: tk.Misc, row: int, key: str, label: str, values: list[str]
     ) -> ttk.Combobox:
-        ttk.Label(parent, text=label).grid(row=row, column=0, sticky="w", pady=2)
+        name = ttk.Label(parent, text=label)
+        name.grid(row=row, column=0, sticky="w", pady=2)
+        self.labels[key] = name
         var = self.vars.setdefault(key, tk.StringVar(value=values[0]))
         box = ttk.Combobox(parent, textvariable=var, values=values, state="readonly", width=24)
         box.grid(row=row, column=1, columnspan=2, sticky="ew", padx=4, pady=2)

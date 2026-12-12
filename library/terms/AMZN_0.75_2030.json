@@ -152,10 +152,10 @@
   "to_verify": [
     "coupon.day_count: 30/360 assumed (US convertible standard), not yet read in Indenture Section 2.03",
     "coupon.accrual_start: issue date assumed, the Form of Note leaves the date blank",
-    "dividend protection: Indenture Section 14.04(d) not read yet",
+    "dividend_protection: Indenture Section 14.04(d) not read yet",
     "credit_rating: AA bucket assumed (S&P AA / Moody's A1 from memory), not read in a filing",
     "issue_price and CUSIP: not stated in the documents read",
-    "whether the 2.0 bn option for additional notes was exercised"
+    "issue_size: whether the 2.0 bn option for additional notes was exercised"
   ],
   "sources": [
     {

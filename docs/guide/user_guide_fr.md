@@ -53,6 +53,19 @@ Installation des dépendances optionnelles : `pip install -e ".[gui,market]"`.
    recharge (§ 5).
 7. **Price**, puis **Greeks**.
 
+**Surlignage jaune.** Tout ce qui reste à vérifier ou à saisir est en jaune :
+- les lignes du résumé des termes concernées par une entrée de `to_verify` du term sheet
+  (coupon, call, put, protection contre les dividendes, notation, séniorité…) ;
+- les libellés des champs dont la valeur dépend d'une telle entrée (spread ← notation,
+  dividende ← protection, recouvrement R ← séniorité, mode de conversion ← période de
+  conversion) ;
+- les saisies qui t'attendent : coût d'emprunt laissé à 0, prix de marché vide, vol
+  remplacée par la vol historique faute d'options listées.
+
+Sous le résumé des termes, **To verify** liste chaque entrée de `to_verify` avec sa
+raison, et **Input needed** les saisies manquantes. Le jaune disparaît quand l'entrée est
+retirée de `to_verify` ou que la saisie est faite.
+
 ---
 
 ## 3. Les paramètres : définition, source, calibration

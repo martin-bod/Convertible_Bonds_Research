@@ -57,6 +57,7 @@ def term_rows(terms: TermSheet) -> list[tuple[str, str]]:
         ("Conversion price", f"{terms.conversion_price:.2f}"),
         ("Shares per 100 nominal", f"{terms.conversion_rate * 100 / terms.denomination:.5f}"),
         ("Free conversion from", str(terms.free_conversion_start)),
+        ("Seniority", terms.seniority or "not stated"),
     ]
     coco = conv.get("contingent_conversion")
     if coco:
@@ -66,6 +67,10 @@ def term_rows(terms: TermSheet) -> list[tuple[str, str]]:
         trig = f", trigger {call['trigger']:.0%}" if call.get("trigger") else ""
         modelled = "" if call["type"] in ("provisional", "hard") else " (not modelled)"
         rows.append(("Call", f"{call['type']}{when}{trig}{modelled}"))
+    if not raw.get("calls"):
+        rows.append(("Call", "none in the term sheet"))
+    if not raw.get("puts"):
+        rows.append(("Put", "none in the term sheet"))
     for put in raw.get("puts", []):
         when = f" on {put['date']}" if "date" in put else ""
         modelled = "" if put["type"] == "holder" else " (not modelled)"
@@ -73,9 +78,69 @@ def term_rows(terms: TermSheet) -> list[tuple[str, str]]:
     rows.append(("Dividend protection", terms.dividend_protection))
     if raw.get("credit_rating"):
         rows.append(("Rating bucket", raw["credit_rating"]))
-    if raw.get("to_verify"):
-        rows.append(("Fields to verify", str(len(raw["to_verify"]))))
     return rows
+
+
+# ---------------------------------------------------------------- fields to verify
+
+#: ``to_verify`` entry prefix → (rows of :func:`term_rows`, form fields) it concerns.
+VERIFY_TARGETS: tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...] = (
+    ("coupon", ("Coupon",), ()),
+    ("conversion period", ("Free conversion from",), ("conversion_mode",)),
+    ("conversion", ("Conversion price", "Shares per 100 nominal"), ()),
+    ("credit_rating", ("Rating bucket",), ("credit_spread",)),
+    ("dividend_protection", ("Dividend protection",), ("dividend_yield",)),
+    ("rank", ("Seniority",), ("recovery",)),
+    ("calls and puts", ("Call", "Put"), ()),
+    ("calls", ("Call",), ()),
+    ("puts", ("Put",), ()),
+)
+
+
+@dataclass(frozen=True, slots=True)
+class VerifyMap:
+    """Where the unchecked fields of a term sheet show in the GUI."""
+
+    items: tuple[str, ...]
+    """Every ``to_verify`` entry, verbatim."""
+    rows: dict[str, list[str]]
+    """Label of a :func:`term_rows` row → the entries that concern it."""
+    fields: dict[str, list[str]]
+    """Form field key → the entries that concern it."""
+
+
+def verify_map(terms: TermSheet) -> VerifyMap:
+    """Map the ``to_verify`` entries to term rows and form fields (first prefix wins)."""
+    rows: dict[str, list[str]] = {}
+    fields: dict[str, list[str]] = {}
+    items = tuple(str(x) for x in terms.raw.get("to_verify", []))
+    for item in items:
+        text = item.lower()
+        for prefix, row_labels, field_keys in VERIFY_TARGETS:
+            if text.startswith(prefix):
+                for label in row_labels:
+                    rows.setdefault(label, []).append(item)
+                for key in field_keys:
+                    fields.setdefault(key, []).append(item)
+                break
+    return VerifyMap(items, rows, fields)
+
+
+def input_gaps(snap: MarketSnapshot | None, borrow_cost: str, market_price: str) -> dict[str, str]:
+    """Form fields still waiting for a hand input or filled by a fallback.
+
+    The borrow cost is never in a snapshot (left at 0 it is probably unset), the
+    market price is needed for the comparison, and without listed options the
+    volatility is the historical one.
+    """
+    gaps = {}
+    if snap is not None and not snap.options:
+        gaps["volatility"] = "no listed options: historical volatility used"
+    if borrow_cost.strip() in ("", "0", "0.0"):
+        gaps["borrow_cost"] = "borrow cost is set by hand (never in a snapshot)"
+    if not market_price.strip():
+        gaps["market_price"] = "market price needed for rich/cheap and implied values"
+    return gaps
 
 
 def saved_snapshots(bond_id: str, folder: Path = MARKET_DATA) -> list[Path]:
@@ -206,14 +271,18 @@ def compare(
 __all__ = [
     "CONVERSION_MODES",
     "MARKET_DATA",
+    "VERIFY_TARGETS",
     "VOL_CHOICES",
     "Comparison",
+    "VerifyMap",
     "bond_at",
     "bond_choices",
     "compare",
     "download_snapshot",
+    "input_gaps",
     "market_inputs",
     "saved_snapshots",
     "snapshot_rows",
     "term_rows",
+    "verify_map",
 ]

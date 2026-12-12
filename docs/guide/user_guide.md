@@ -63,6 +63,19 @@ Both share the same pricing back end, so a price in one is reproducible in the o
    back (§ 6).
 7. **Price**, then **Greeks**.
 
+**Yellow highlights.** Everything still to check or to enter is painted yellow:
+- rows of the term summary concerned by an entry of the term sheet's `to_verify`
+  (coupon, call, put, dividend protection, rating, seniority…);
+- form labels whose value depends on such an entry (credit spread ← rating, dividend
+  yield ← dividend protection, recovery R ← seniority, conversion mode ← conversion
+  period);
+- inputs still waiting for you: borrow cost left at 0, empty market price, volatility
+  that fell back to the historical one (no listed options).
+
+Below the term summary, **To verify** lists every `to_verify` entry with its reason and
+**Input needed** lists the missing inputs. A highlight disappears when the entry is
+removed from `to_verify` or the input is filled in.
+
 ---
 
 ## 4. Inputs: meaning, source, calibration

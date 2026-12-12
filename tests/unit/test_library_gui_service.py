@@ -13,10 +13,12 @@ from cbresearch.gui.library_service import (
     bond_choices,
     clean_price,
     compare,
+    input_gaps,
     market_inputs,
     saved_snapshots,
     snapshot_rows,
     term_rows,
+    verify_map,
 )
 from cbresearch.gui.service import Model, ModelSpec
 from cbresearch.instruments.library import load_terms
@@ -85,3 +87,23 @@ def test_compare_recovers_the_model_inputs() -> None:
     hopeless = compare(bond, market, SPEC, 400.0)
     assert hopeless.implied_vol is None
     assert hopeless.implied_spread is None
+
+
+def test_verify_map_points_at_rows_and_fields() -> None:
+    vinci = verify_map(load_terms("DG_0.70_2030"))
+    assert {"Call", "Put", "Coupon", "Dividend protection", "Rating bucket"} <= set(vinci.rows)
+    assert {"credit_spread", "dividend_yield", "recovery", "conversion_mode"} <= set(vinci.fields)
+    assert len(vinci.items) == len(load_terms("DG_0.70_2030").raw["to_verify"])
+    labels = {label for label, _ in term_rows(load_terms("DG_0.70_2030"))}
+    assert set(vinci.rows) <= labels  # every flagged row is shown
+    amzn = verify_map(load_terms(BOND))
+    assert "Call" not in amzn.rows
+    assert "dividend_yield" in amzn.fields
+
+
+def test_input_gaps() -> None:
+    snap = _snapshot()
+    assert set(input_gaps(snap, "0", "")) == {"borrow_cost", "market_price"}
+    assert input_gaps(snap, "0.25", "100") == {}
+    no_options = dataclasses.replace(snap, options=[])
+    assert "volatility" in input_gaps(no_options, "0.25", "100")

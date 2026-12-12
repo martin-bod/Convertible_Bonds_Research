@@ -24,10 +24,12 @@ from cbresearch.gui.library_service import (
     bond_choices,
     compare,
     download_snapshot,
+    input_gaps,
     market_inputs,
     saved_snapshots,
     snapshot_rows,
     term_rows,
+    verify_map,
 )
 from cbresearch.gui.param_sets import (
     ParamSet,
@@ -43,6 +45,8 @@ from cbresearch.instruments.library import TermSheet, load_terms
 from cbresearch.market import MarketData
 from cbresearch.market.yahoo import MarketSnapshot
 
+YELLOW = "#ffe066"
+"""Highlight of the fields to verify in the documents or to enter by hand."""
 MARKET_PRICE = Field("market_price", "Market price (clean)", "per 100, optional")
 NO_SNAPSHOT = "(none — enter the market by hand)"
 NO_SET = "(new — not saved yet)"
@@ -79,6 +83,8 @@ class ArbApp(PricerApp):
             top.columnconfigure(c, weight=1, uniform="inputs")
         top.rowconfigure(0, weight=1)
 
+        ttk.Style(self.root).configure("Verify.TLabel", background=YELLOW)
+
         bond = ttk.LabelFrame(top, text="Convertible (library)", padding=8)
         bond.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
         bond.columnconfigure(1, weight=1)
@@ -89,6 +95,16 @@ class ArbApp(PricerApp):
         self._entry(bond, 1, Field("valuation_date", "Valuation date", "YYYY-MM-DD"))
         self._combo(bond, 2, "conversion_mode", "Conversion", list(CONVERSION_MODES))
         self.terms_tree = self._info_tree(bond, 3, 9)
+        self.terms_tree.tag_configure("verify", background=YELLOW)
+        self.terms_tree.tag_configure("section", font=("TkDefaultFont", 12, "bold"))
+        legend = ttk.Frame(bond)
+        legend.grid(row=4, column=0, columnspan=3, sticky="w", pady=(4, 0))
+        tk.Label(legend, text="    ", background=YELLOW).pack(side="left")
+        ttk.Label(
+            legend,
+            text=" to verify in the documents or to enter by hand (details below)",
+            foreground=INK_2,
+        ).pack(side="left")
 
         data = ttk.LabelFrame(top, text="Parameter sets and market data", padding=8)
         data.grid(row=0, column=1, sticky="nsew", padx=6)
@@ -144,6 +160,8 @@ class ArbApp(PricerApp):
         ).grid(row=n + 2, column=0, columnspan=3, sticky="w")
 
         self._build_model(top, column=3)
+        for key in ("borrow_cost", "market_price"):
+            self.vars[key].trace_add("write", lambda *_a: self._refresh_verify())
 
     # ------------------------------------------------------------------ inputs
 
@@ -160,13 +178,45 @@ class ArbApp(PricerApp):
         if bond_id is None:
             return
         self.terms = load_terms(bond_id)
-        self._fill_rows(self.terms_tree, term_rows(self.terms))
         self._apply_model(default_model(self.terms))
         self.vars["borrow_cost"].set("0")
         self.vars["market_price"].set("")
         self.vars["note"].set("")
         self._refresh_snapshots()
         self._refresh_sets()
+        self._refresh_verify()
+
+    def _refresh_verify(self) -> None:
+        """Paint in yellow what is unchecked in the term sheet or still to enter by hand."""
+        if self.terms is None:
+            return
+        vm = verify_map(self.terms)
+        gaps = input_gaps(
+            self.snapshot, self.vars["borrow_cost"].get(), self.vars["market_price"].get()
+        )
+        tree = self.terms_tree
+        tree.delete(*tree.get_children())
+        for label, val in term_rows(self.terms):
+            flagged = label in vm.rows
+            tree.insert("", "end", text=label, values=(val,), tags=("verify",) if flagged else ())
+        if vm.items:
+            head = tree.insert(
+                "", "end", text=f"To verify ({len(vm.items)})", open=True, tags=("section",)
+            )
+            for item in vm.items:
+                field, _, why = item.partition(":")
+                tree.insert(
+                    head, "end", text=field.strip(), values=(why.strip(),), tags=("verify",)
+                )
+        if gaps:
+            head = tree.insert(
+                "", "end", text=f"Input needed ({len(gaps)})", open=True, tags=("section",)
+            )
+            for key, why in gaps.items():
+                tree.insert(head, "end", text=key, values=(why,), tags=("verify",))
+        flagged_fields = set(vm.fields) | set(gaps)
+        for key, widget in self.labels.items():
+            widget.configure(style="Verify.TLabel" if key in flagged_fields else "TLabel")
 
     def _refresh_snapshots(self, select: Path | None = None) -> None:
         assert self.terms is not None
@@ -186,10 +236,12 @@ class ArbApp(PricerApp):
             self.snapshot = None
             self._fill_rows(self.snap_tree, [("Source", "manual input")])
             self.vars["valuation_date"].set(date.today().isoformat())
+            self._refresh_verify()
             return
         self.snapshot = MarketSnapshot.load(path)
         self.vars["valuation_date"].set(self.snapshot.as_of)
         self._fill_market()
+        self._refresh_verify()
 
     def _fill_market(self) -> None:
         if self.snapshot is None or self.terms is None:
@@ -331,6 +383,7 @@ class ArbApp(PricerApp):
             self.vars["vol_choice"].set(params.vol_choice)
         self.vars["note"].set(params.note)
         self._apply_model(params.model)
+        self._refresh_verify()
         self.set_info.set(f"Loaded “{name}”, saved {params.updated or 'n/a'}.")
         self.status.set(f"Parameter set “{name}” loaded. Press Price.")
 
