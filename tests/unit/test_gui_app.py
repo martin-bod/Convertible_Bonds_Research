@@ -51,7 +51,16 @@ def test_price_then_greeks(app: PricerApp) -> None:
     app._on_greeks()
     pump(app)
     names = [app.summary.item(i, "values")[0] for i in app.summary.get_children()]
-    assert names[:6] == ["Delta", "Gamma", "Vega", "Theta", "Rho", "Credit Rho"]
+    assert names[:7] == [
+        "Delta",
+        "Delta % (Δ/κ, hedge ratio)",
+        "Gamma",
+        "Vega",
+        "Theta",
+        "Rho",
+        "Credit Rho",
+    ]
+    assert "of the conversion shares" in app.greek_tabs["delta"][0].cget("text")
     assert len(app.tabs.tabs()) == 7
 
 

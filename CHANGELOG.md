@@ -32,6 +32,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   ACT/ACT ICMA coupons and the dividend protection (`full` → q = 0, `threshold` → capped q).
 - EUR bonds: ECB AAA euro-area curve for the risk-free rate; snapshots without listed
   options fall back to the historical volatility.
+- GUIs: Delta also shown in percent of the conversion shares (Δ/κ, hedge ratio) next to
+  Delta in the summary, in the Delta tab, and as a right-hand axis of the Delta profile.
 - User guide `docs/guide/user_guide.md` (English, French copy in `user_guide_fr.md`):
   inputs, sources, calibration, parameter sets, market comparison, dividends, limits.
 - Project scaffolding: packaging (`pyproject.toml`), linting (ruff), static typing (mypy --strict),

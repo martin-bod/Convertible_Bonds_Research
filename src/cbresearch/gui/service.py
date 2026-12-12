@@ -394,11 +394,22 @@ GREEKS_INFO = (
 )
 
 
+def delta_percent(delta: float, bond: ConvertibleBond) -> float:
+    """Delta as a fraction of the conversion shares, ``Δ / κ`` (the hedge ratio)."""
+    return delta / bond.conversion_ratio
+
+
+DELTA_PERCENT_TITLE = "Delta % (Δ/κ, hedge ratio)"
+
+
 def greek_rows(g: Greeks, bond: ConvertibleBond, market: MarketData) -> list[tuple[str, str, str]]:
-    """Summary rows ``(name, value, unit)``, with two derived equity measures."""
-    rows = [(i.title, f"{getattr(g, i.key):.6f}", i.unit) for i in GREEKS_INFO]
-    kappa = bond.conversion_ratio
-    rows.append(("Delta / κ (hedge ratio)", f"{g.delta / kappa:.2%}", "of the conversion shares"))
+    """Summary rows ``(name, value, unit)``; Delta % follows Delta, Gamma 1% comes last."""
+    rows = []
+    for i in GREEKS_INFO:
+        rows.append((i.title, f"{getattr(g, i.key):.6f}", i.unit))
+        if i.key == "delta":
+            pct = delta_percent(g.delta, bond)
+            rows.append((DELTA_PERCENT_TITLE, f"{pct:.2%}", "of the conversion shares"))
     rows.append(("Gamma 1%", f"{g.gamma * market.spot * 0.01:.6f}", "change in Delta for +1% in S"))
     return rows
 

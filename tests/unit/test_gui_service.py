@@ -7,6 +7,7 @@ import pytest
 from cbresearch import examples as ex
 from cbresearch.core import ValidationError
 from cbresearch.gui.service import (
+    DELTA_PERCENT_TITLE,
     GREEKS_INFO,
     PRESETS,
     ContractInputs,
@@ -104,7 +105,13 @@ def test_greek_rows_and_profile() -> None:
     spec = ModelSpec(model=Model.BLACK_SCHOLES)
     g = greeks(ex.COUPON_EUROPEAN, ex.MARKET, spec)
     rows = greek_rows(g, ex.COUPON_EUROPEAN, ex.MARKET)
-    assert [r[0] for r in rows[: len(GREEKS_INFO)]] == [i.title for i in GREEKS_INFO]
+    names = [r[0] for r in rows]
+    assert [n for n in names if n in {i.title for i in GREEKS_INFO}] == [
+        i.title for i in GREEKS_INFO
+    ]
+    assert names[1] == DELTA_PERCENT_TITLE
+    kappa = ex.COUPON_EUROPEAN.conversion_ratio
+    assert rows[1][1] == f"{g.delta / kappa:.2%}"
     spots = profile_spots(100.0, 5)
     assert spots[0] == pytest.approx(50.0)
     assert spots[-1] == pytest.approx(160.0)

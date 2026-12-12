@@ -36,6 +36,7 @@ from cbresearch.gui.service import (
     Model,
     ModelSpec,
     Valuation,
+    delta_percent,
     greek_profile,
     greek_rows,
     greeks,
@@ -574,7 +575,11 @@ class PricerApp:
             self.summary.insert("", "end", values=(name, val, unit))
         for info in GREEKS_INFO:
             big, _, _ = self.greek_tabs[info.key]
-            big.configure(text=f"{getattr(g, info.key):.6f}")
+            text = f"{getattr(g, info.key):.6f}"
+            if info.key == "delta":
+                pct = delta_percent(g.delta, v.bond)
+                text += f"   ({pct:.2%} of the conversion shares)"
+            big.configure(text=text)
 
     def _show_profiles(self, spots: list[float], profile: list[Greeks]) -> None:
         v = self.valuation
@@ -599,6 +604,18 @@ class PricerApp:
             ax.set_title(f"{info.title} against the share price", loc="left", fontsize=10)
             ax.set_xlabel("share price S", color=INK_2, fontsize=9)
             ax.set_ylabel(info.unit, color=INK_2, fontsize=9)
+            if info.key == "delta":
+                kappa = v.bond.conversion_ratio
+
+                def to_pct(d: Any, k: float = kappa) -> Any:
+                    return d / k * 100.0
+
+                def from_pct(p: Any, k: float = kappa) -> Any:
+                    return p * k / 100.0
+
+                pct_axis = ax.secondary_yaxis("right", functions=(to_pct, from_pct))
+                pct_axis.set_ylabel("% of conversion shares (Δ/κ)", color=INK_2, fontsize=9)
+                pct_axis.tick_params(labelsize=8, colors=INK_2)
             ax.grid(True, color=GRID, linewidth=0.8)
             for side in ("top", "right"):
                 ax.spines[side].set_visible(False)
