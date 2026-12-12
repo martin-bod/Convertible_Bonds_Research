@@ -9,7 +9,7 @@
         "rate": 0.044874,
         "dividend_yield": 0.0,
         "credit_spread": 0.0069,
-        "borrow_cost": 0.0025
+        "borrow_cost": 0.005
       },
       "model": {
         "model": "TF PDE (Crank–Nicolson)",
@@ -29,8 +29,8 @@
       "conversion_mode": "Any time (contingent conditions ignored)",
       "vol_choice": "Implied at the conversion price",
       "snapshot": "2026-12-11",
-      "note": "Snapshot 2026-12-11; borrow 0.25% = general-collateral assumption (easy to borrow); hedge model eta=1, R=40% senior unsecured convention, alpha=0.",
-      "updated": "2026-12-12T00:20:32"
+      "note": "",
+      "updated": "2026-12-12T01:10:50"
     }
   }
 }

@@ -63,11 +63,24 @@ class ArbApp(PricerApp):
         self.snapshot: MarketSnapshot | None = None
         self.snapshot_files: dict[str, Path] = {}
         self.market_price: float | None = None
+        self.entry_colors: dict[str, tuple[str, str]] = {}
         super().__init__(root)
         root.title("cbresearch — CB Pricer Arb (library of real convertibles)")
         self.status.set("Pick a convertible, check the market data and press Price.")
 
     # ------------------------------------------------------------------ building
+
+    def _entry(self, parent: tk.Misc, row: int, f: Field) -> None:
+        """Classic Tk entry: unlike ttk on macOS it can show a yellow background."""
+        label = ttk.Label(parent, text=f.label)
+        label.grid(row=row, column=0, sticky="w", pady=2)
+        self.labels[f.key] = label
+        var = self.vars.setdefault(f.key, tk.StringVar())
+        entry = tk.Entry(parent, textvariable=var, width=11, justify="right")
+        entry.grid(row=row, column=1, sticky="ew", padx=4, pady=2)
+        ttk.Label(parent, text=f.unit, foreground=INK_2).grid(row=row, column=2, sticky="w")
+        self.entries[f.key] = entry
+        self.entry_colors[f.key] = (entry.cget("background"), entry.cget("foreground"))
 
     def _info_tree(self, parent: tk.Misc, row: int, height: int) -> ttk.Treeview:
         tree = ttk.Treeview(parent, columns=("value",), show="tree", height=height)
@@ -217,6 +230,15 @@ class ArbApp(PricerApp):
         flagged_fields = set(vm.fields) | set(gaps)
         for key, widget in self.labels.items():
             widget.configure(style="Verify.TLabel" if key in flagged_fields else "TLabel")
+        for key, entry in self.entries.items():
+            if not isinstance(entry, tk.Entry) or key not in self.entry_colors:
+                continue
+            background, foreground = self.entry_colors[key]
+            if key in flagged_fields:
+                background, foreground = YELLOW, "black"
+            entry.configure(
+                background=background, foreground=foreground, insertbackground=foreground
+            )
 
     def _refresh_snapshots(self, select: Path | None = None) -> None:
         assert self.terms is not None

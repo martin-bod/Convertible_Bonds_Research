@@ -18,7 +18,7 @@ import tkinter as tk
 from collections.abc import Callable
 from dataclasses import dataclass
 from tkinter import messagebox, ttk
-from typing import Any
+from typing import Any, Literal
 
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from matplotlib.figure import Figure
@@ -113,7 +113,7 @@ class PricerApp:
         self.root = root
         self.vars: dict[str, tk.StringVar] = {}
         self.flags: dict[str, tk.BooleanVar] = {}
-        self.entries: dict[str, ttk.Entry] = {}
+        self.entries: dict[str, ttk.Entry | tk.Entry] = {}
         self.labels: dict[str, ttk.Label] = {}
         self.valuation: Valuation | None = None
         self.events: queue.Queue[tuple[str, Any]] = queue.Queue()
@@ -438,7 +438,9 @@ class PricerApp:
 
     def _on_clause_toggle(self) -> None:
         for flag, group in (("has_call", CALL_FIELDS), ("has_put", PUT_FIELDS)):
-            state = "normal" if self.flags[flag].get() else "disabled"
+            state: Literal["normal", "disabled"] = (
+                "normal" if self.flags[flag].get() else "disabled"
+            )
             for f in group:
                 self.entries[f.key].configure(state=state)
 
