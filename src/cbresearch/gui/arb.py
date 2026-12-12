@@ -97,7 +97,7 @@ class ArbApp(PricerApp):
         top.rowconfigure(0, weight=1)
 
         style = ttk.Style(self.root)
-        style.configure("Verify.TLabel", background=YELLOW, foreground="black")
+        self.label_texts: dict[str, str] = {}
         # the theme's label colour (macOS: white in dark mode, black in light mode)
         self.label_text = str(style.lookup("TLabel", "foreground")) or "black"
 
@@ -231,11 +231,12 @@ class ArbApp(PricerApp):
             for key, why in gaps.items():
                 tree.insert(head, "end", text=key, values=(why,), tags=("verify",))
         flagged_fields = set(vm.fields) | set(gaps)
+        # macOS draws no background behind ttk labels: labels keep the theme colour,
+        # the yellow goes on the entry boxes, and a ⚠ marks flagged drop-down menus
         for key, widget in self.labels.items():
-            if key in flagged_fields:
-                widget.configure(style="Verify.TLabel", foreground="black")
-            else:
-                widget.configure(style="", foreground=self.label_text)
+            text = self.label_texts.setdefault(key, str(widget.cget("text")))
+            marked = key in flagged_fields and key not in self.entry_colors
+            widget.configure(foreground=self.label_text, text=f"⚠ {text}" if marked else text)
         for key, entry in self.entries.items():
             if not isinstance(entry, tk.Entry) or key not in self.entry_colors:
                 continue

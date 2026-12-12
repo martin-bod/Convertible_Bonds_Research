@@ -66,9 +66,10 @@ Both share the same pricing back end, so a price in one is reproducible in the o
 **Yellow highlights.** Everything still to check or to enter is painted yellow:
 - rows of the term summary concerned by an entry of the term sheet's `to_verify`
   (coupon, call, put, dividend protection, rating, seniority…);
-- form labels whose value depends on such an entry (credit spread ← rating, dividend
-  yield ← dividend protection, recovery R ← seniority, conversion mode ← conversion
-  period);
+- input boxes whose value depends on such an entry (credit spread ← rating, dividend
+  yield ← dividend protection, recovery R ← seniority), with black text on the yellow;
+  a drop-down menu concerned (conversion mode ← conversion period) gets a ⚠ before its
+  label;
 - inputs still waiting for you: borrow cost left at 0, empty market price, volatility
   that fell back to the historical one (no listed options).
 

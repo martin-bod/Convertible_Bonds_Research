@@ -56,9 +56,10 @@ Installation des dépendances optionnelles : `pip install -e ".[gui,market]"`.
 **Surlignage jaune.** Tout ce qui reste à vérifier ou à saisir est en jaune :
 - les lignes du résumé des termes concernées par une entrée de `to_verify` du term sheet
   (coupon, call, put, protection contre les dividendes, notation, séniorité…) ;
-- les libellés des champs dont la valeur dépend d'une telle entrée (spread ← notation,
-  dividende ← protection, recouvrement R ← séniorité, mode de conversion ← période de
-  conversion) ;
+- les cases dont la valeur dépend d'une telle entrée (spread ← notation, dividende ←
+  protection, recouvrement R ← séniorité), avec le texte en noir sur le jaune ; un menu
+  déroulant concerné (mode de conversion ← période de conversion) reçoit un ⚠ devant son
+  libellé ;
 - les saisies qui t'attendent : coût d'emprunt laissé à 0, prix de marché vide, vol
   remplacée par la vol historique faute d'options listées.
 
