@@ -17,6 +17,8 @@ gives the risk-free model of the trees.
 Paths are simulated with **daily** steps (``days_per_year``) so that the trading
 day conditions can be counted; the exercise decisions are taken on a coarser grid
 (``exercise_per_year``) with every contract event and ex-dividend date on a node.
+With term structures, ``r`` and ``p0`` are the forward rate and the hazard of the
+forward spread of each decision interval.
 
 Backward induction
 ------------------
@@ -239,9 +241,12 @@ class MonteCarloPricer:
         divs = dividend_amounts(times, market, T)
         N = terms.n_steps
         n, F = self.n_paths, bond.face
-        sigma, r, q = market.volatility, market.rate, market.equity_yield
+        sigma, q = market.volatility, market.equity_yield
         m = self.model
         eta, rec = m.eta, m.recovery
+        # forward rate and base hazard of each decision interval (term structures)
+        rates = market.forward_rates(times)
+        hazards = m.base_hazards(market, times)
 
         # trigger levels
         cp = bond.conversion_price
@@ -267,7 +272,7 @@ class MonteCarloPricer:
         spots = np.empty((N + 1, n))
         # read-only broadcasts where a state never changes (memory: nodes x paths)
         track_kappa = self.adjust_conversion_ratio and bool(np.any(divs > 0.0))
-        defaults = m.base_hazard(market) > 0.0
+        defaults = bool(np.any(hazards > 0.0))
         kappas = (
             np.empty((N + 1, n))
             if track_kappa
@@ -321,11 +326,12 @@ class MonteCarloPricer:
             m_sub = max(1, math.ceil((t1 - t0) * self.days_per_year - 1e-9))
             h = (t1 - t0) / m_sub
             can_conv = bool(terms.can_convert[k])
+            r, p0 = float(rates[k]), float(hazards[k])
             df = np.ones(n)
             flows = np.zeros(n)
             for j in range(m_sub):
                 t = t0 + j * h
-                p = m.hazard_rate(S, bond, market)
+                p = m.hazard_rate(S, bond, market, p0)
                 # default flow at the start of the sub-step (left point)
                 if np.any(p > 0.0):
                     conv_ok = can_conv & (

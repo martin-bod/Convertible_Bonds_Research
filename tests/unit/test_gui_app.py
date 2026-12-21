@@ -98,3 +98,27 @@ def test_preset_and_invalid_input(app: PricerApp, monkeypatch: pytest.MonkeyPatc
     app._on_price()
     assert errors
     assert "Spot" in errors[0]
+
+
+def test_arb_rate_curve_mode() -> None:
+    """Library window: the Rates menu puts the snapshot's curve in the market."""
+    from cbresearch.gui.arb import ArbApp
+    from cbresearch.gui.library_service import RATE_MODES
+
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display")
+    root.withdraw()
+    try:
+        arb = ArbApp(root)
+        if arb.snapshot is None:
+            pytest.skip("no saved snapshot for the first bond")
+        _, flat, _ = arb._build()
+        assert flat.rate_curve is None
+        arb.vars["rate_mode"].set(next(k for k, v in RATE_MODES.items() if v == "curve"))
+        bond, market, _ = arb._build()
+        assert market.rate_curve is not None
+        assert market.rate_curve.zero_rate(bond.maturity) == pytest.approx(flat.rate)
+    finally:
+        root.destroy()

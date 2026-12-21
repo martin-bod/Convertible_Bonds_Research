@@ -27,6 +27,7 @@ This formula is the analytic anchor used to validate the TF tree and the TF PDE.
 import math
 from dataclasses import dataclass
 
+import numpy as np
 from scipy.special import ndtr
 
 from cbresearch.core.exceptions import ValidationError
@@ -56,18 +57,27 @@ class TFEuropeanClosedForm:
                 "TF closed form requires conversion only at maturity and no call or put"
             )
         T = bond.maturity
-        y = market.risky_rate
+        # term structures: only the discount factors to the flow dates matter, so the
+        # payoff at T uses the zero rates at T and the earlier flows the curves
+        flat = market.flattened(T)
+        y = flat.risky_rate
         strike = bond.maturity_conversion_strike
         # discrete dividends: escrowed model, the option is written on S − PV(D)
-        spot = escrowed_spot(market.spot, market.dividends_before(T), market.rate, T)
-        d1, d2 = d1_d2(spot, strike, T, market.rate, market.equity_yield, market.volatility)
+        spot = escrowed_spot(
+            market.spot, market.dividends_before(T), market.rate_curve or market.rate, T
+        )
+        d1, d2 = d1_d2(spot, strike, T, flat.rate, market.equity_yield, market.volatility)
         equity = bond.conversion_ratio * spot * math.exp(-market.equity_yield * T) * ndtr(d1)
         early = [
             (t, c)
             for t, c in zip(bond.coupons.payment_times, bond.coupons.amounts, strict=True)
             if t < T - _TIME_TOL
         ]
-        cash = present_value([t for t, _ in early], [c for _, c in early], y)
+        if market.has_term_structure:
+            df = market.risky_curve.discount_factor(np.array([t for t, _ in early]))
+            cash = float(np.sum(np.array([c for _, c in early]) * df))
+        else:
+            cash = present_value([t for t, _ in early], [c for _, c in early], y)
         cash += bond.cash_on_maturity_conversion * math.exp(-y * T)
         cash += bond.conversion_ratio * strike * math.exp(-y * T) * ndtr(-d2)
         equity_f, cash_f = float(equity), float(cash)

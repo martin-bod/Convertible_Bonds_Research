@@ -26,6 +26,7 @@ import numpy as np
 
 from cbresearch.core.exceptions import ValidationError
 from cbresearch.core.types import FloatArray
+from cbresearch.market.curves import DiscountCurve
 
 _TIME_TOL = 1e-10
 
@@ -98,8 +99,19 @@ class DividendSchedule:
         """Total amount going ex at ``t`` (0 if none)."""
         return sum(d.amount for d in self.dividends if abs(d.time - t) <= 1e-9)
 
-    def present_value(self, rate: float, start: float = 0.0, end: float = math.inf) -> float:
-        """Value at ``start`` of the dividends with ``start < time <= end``."""
+    def present_value(
+        self, rate: float | DiscountCurve, start: float = 0.0, end: float = math.inf
+    ) -> float:
+        """Value at ``start`` of the dividends with ``start < time <= end``.
+
+        ``rate`` is a flat continuously compounded rate or a discount curve.
+        """
+        if not isinstance(rate, (int, float)):
+            d0 = rate.discount_factor(start)
+            return sum(
+                d.amount * rate.discount_factor(d.time) / d0
+                for d in self.within(start, end).dividends
+            )
         return sum(
             d.amount * math.exp(-rate * (d.time - start)) for d in self.within(start, end).dividends
         )
@@ -145,8 +157,13 @@ def ex_dividend_values(spots: FloatArray, values: FloatArray, amount: float) -> 
     return out
 
 
-def escrowed_spot(spot: float, dividends: DividendSchedule, rate: float, horizon: float) -> float:
-    """``S − PV(dividends up to horizon)``, the spot of the escrowed dividend model."""
+def escrowed_spot(
+    spot: float, dividends: DividendSchedule, rate: float | DiscountCurve, horizon: float
+) -> float:
+    """``S − PV(dividends up to horizon)``, the spot of the escrowed dividend model.
+
+    ``rate`` is a flat rate or the risk-free discount curve.
+    """
     s = spot - dividends.present_value(rate, 0.0, horizon)
     if s <= 0.0:
         raise ValidationError("present value of the dividends exceeds the spot")

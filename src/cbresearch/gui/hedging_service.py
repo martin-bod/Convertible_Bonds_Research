@@ -30,6 +30,7 @@ from cbresearch.hedging import (
     delta_hedge,
     hedge_times,
     risk_neutral_drift,
+    risk_neutral_drifts,
     simulate_paths,
 )
 from cbresearch.instruments import ConvertibleBond
@@ -161,7 +162,7 @@ def simulate_hedge(
         market.spot,
         times,
         volatility=inputs.realised_vol,
-        drift=drift,
+        drift=risk_neutral_drifts(market, times) if inputs.drift is None else drift,
         n_paths=n_paths,
         seed=inputs.seed,
         default=default,
@@ -181,7 +182,7 @@ def simulate_hedge(
     s = result.summary(discounted=True)
     be = breakeven(surface, market)
 
-    disc = np.exp(-market.rate * result.times)
+    disc = market.risk_free_curve.discount_factor(result.times)
     book = result.mtm * disc
     bands = np.vstack((np.quantile(book, [0.05, 0.5, 0.95], axis=0), book.mean(axis=0)))
     sharpe = s.mean / s.std if s.std > 0.0 else float("nan")

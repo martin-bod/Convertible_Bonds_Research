@@ -36,6 +36,7 @@ def _set(name: str, **market: float) -> ParamSet:
         market_price=100.5,
         snapshot="2026-12-11",
         note="hand-set borrow",
+        rate_mode="Risk-free curve (snapshot)",
     )
 
 
@@ -47,6 +48,7 @@ def test_round_trip_overwrite_and_delete(tmp_path: Path) -> None:
     assert loaded.market == base.market
     assert loaded.model == base.model
     assert loaded.market_price == 100.5
+    assert loaded.rate_mode == "Risk-free curve (snapshot)"
     assert loaded.updated  # stamped on save
     raw = json.loads(path.read_text())
     assert raw["sets"]["base"]["model"]["model"] == Model.HAZARD_PDE.value
@@ -80,6 +82,7 @@ def test_old_files_without_new_keys_still_load(tmp_path: Path) -> None:
     (tmp_path / f"{BOND}.json").write_text(json.dumps(raw))
     p = load_param_set(BOND, "old", tmp_path)
     assert p.market.borrow_cost == 0.0
+    assert p.rate_mode == ""
     assert p.model.model is Model.TF_PDE
 
 

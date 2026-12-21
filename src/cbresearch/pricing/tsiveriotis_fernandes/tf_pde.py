@@ -49,6 +49,9 @@ Discretisation
   ``t_d⁺``), ``V`` and ``C`` take the jump ``V(S, t_d⁻) = V(S − D, t_d⁺)``
   (linear interpolation in ``S``) and the rights are applied again on the
   cum-dividend share (:mod:`cbresearch.market.dividends`).
+* Term structures: each time step uses the forward rate ``r_n`` and forward spread
+  ``r_{c,n}`` of its interval (:meth:`MarketData.forward_rates`); the operators are
+  rebuilt only when these change.
 * Crank–Nicolson (``θ = ½``) with **Rannacher start-up**: the first
   ``rannacher_steps`` steps after maturity and after each event date are replaced
   by two fully implicit half-steps each. Without it, the payoff kink and the
@@ -216,12 +219,24 @@ class TFPDEPricer:
         is_event = np.array([np.min(np.abs(events - t)) < _TIME_TOL for t in times])
         dividends = dividend_amounts(times, market, bond.maturity)
 
-        sigma, r, q, y = market.volatility, market.rate, market.equity_yield, market.risky_rate
-        nu = r - q - 0.5 * sigma**2
-        op_c = BlackScholesOperator(sigma, nu, y, grid.dx)
-        op_e = BlackScholesOperator(sigma, nu, r, grid.dx)
-        if op_c.peclet > 1.0:
-            raise ValidationError(f"cell Péclet number {op_c.peclet:.3g} > 1: increase n_space")
+        sigma, q = market.volatility, market.equity_yield
+        rates = market.forward_rates(times)
+        spreads = market.forward_spreads(times)
+        cache: dict[tuple[float, float], tuple[BlackScholesOperator, BlackScholesOperator]] = {}
+
+        def operators(n: int) -> tuple[BlackScholesOperator, BlackScholesOperator]:
+            """Cash and equity operators over step ``n`` (forward rate and spread)."""
+            key = (float(rates[n]), float(spreads[n]))
+            if key not in cache:
+                r_n, y_n = key[0], key[0] + key[1]
+                nu = r_n - q - 0.5 * sigma**2
+                op = BlackScholesOperator(sigma, nu, y_n, grid.dx)
+                if op.peclet > 1.0:
+                    raise ValidationError(
+                        f"cell Péclet number {op.peclet:.3g} > 1: increase n_space"
+                    )
+                cache[key] = (op, BlackScholesOperator(sigma, nu, r_n, grid.dx))
+            return cache[key]
 
         S = grid.spots
         kappa = bond.conversion_ratio
@@ -263,6 +278,9 @@ class TFPDEPricer:
                 sub = [(0.5 * dtau, 1.0), (0.5 * dtau, 1.0)]
             else:
                 sub = [(dtau, self.theta)]
+            op_c, op_e = operators(n)
+            r, c_n = float(rates[n]), float(spreads[n])
+            y = r + c_n
             v_old = V
             c_path = [C]  # cash component at the start and after each sub-step
             for h, th in sub:
@@ -279,7 +297,7 @@ class TFPDEPricer:
                 v_lo, v_hi = float(V[0]), float(V[-1])
                 v_sub = v_old
                 for k, (h, th) in enumerate(sub):
-                    source = -market.credit_spread * (th * c_path[k + 1] + (1.0 - th) * c_path[k])
+                    source = -c_n * (th * c_path[k + 1] + (1.0 - th) * c_path[k])
                     if k < len(sub) - 1:
                         v_sub = op_e.theta_step_with_source(v_sub, h, th, source)
                     else:
@@ -305,7 +323,8 @@ class TFPDEPricer:
                 value_next = V
 
         history = np.array(rows[::-1]) if keep_history else None
-        return PDESolution(grid, V, C, times, op_c.peclet, value_next, max_iters, history)
+        peclet = max(op.peclet for op, _ in cache.values())
+        return PDESolution(grid, V, C, times, peclet, value_next, max_iters, history)
 
     def price(self, bond: ConvertibleBond, market: MarketData) -> PricingResult:
         """Return the TF price with its cash/equity decomposition."""

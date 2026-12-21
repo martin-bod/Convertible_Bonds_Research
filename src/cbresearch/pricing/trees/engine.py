@@ -35,9 +35,14 @@ class LatticeKind(StrEnum):
 def dividend_offsets(market: MarketData, times: FloatArray, maturity: float) -> FloatArray:
     """Value at each ``t_n`` of the cash dividends going ex in ``[t_n, T)``."""
     out = np.zeros(len(times))
+    curve = market.rate_curve
     for d in market.dividends_before(maturity).dividends:
         ahead = times <= d.time + 1e-9
-        out += np.where(ahead, d.amount * np.exp(-market.rate * (d.time - times)), 0.0)
+        if curve is None:
+            disc = np.exp(-market.rate * (d.time - times))
+        else:
+            disc = curve.discount_factor(d.time) / curve.discount_factor(times)
+        out += np.where(ahead, d.amount * disc, 0.0)
     return out
 
 
@@ -56,8 +61,14 @@ def build_geometry(
     ``σ*² = σ² · mean_n (F_n / (F_n − PV_n))²``, ``F_n`` the forward and ``PV_n``
     the dividends still to come at ``t_n``: the variance of ``S*`` matches that of
     ``S`` on average over the life of the bond.
+
+    With a risk-free curve the level drifts are ``r_n − q`` (forward rates).
     """
     drift = market.rate - market.equity_yield
+    drifts = None
+    if market.rate_curve is not None:
+        drifts = market.forward_rates(times) - market.equity_yield
+        drift = float(drifts[-1])
     offsets = dividend_offsets(market, times, maturity)
     i0 = int(np.argmin(np.abs(times)))
     pv0 = float(offsets[i0])
@@ -67,14 +78,22 @@ def build_geometry(
     # Beneder–Vorst: time-average of the variance of S* matching that of S along the
     # forward, sigma*^2 = mean_n sigma^2 (F_n / (F_n - PV_n))^2
     live = times >= -1e-12
-    fwd = market.spot * np.exp(drift * times[live])
+    if market.rate_curve is None:
+        fwd = market.spot * np.exp(drift * times[live])
+    else:
+        t_live = times[live]
+        fwd = (
+            market.spot
+            * np.exp(-market.equity_yield * t_live)
+            / market.rate_curve.discount_factor(t_live)
+        )
     ratio = fwd / np.maximum(fwd - offsets[live], 1e-12 * fwd)
     vol = market.volatility * math.sqrt(float(np.mean(ratio**2)))
     base: LatticeGeometry
     if LatticeKind(kind) is LatticeKind.BINOMIAL:
-        base = BinomialGeometry(spot, vol, drift, dt)
+        base = BinomialGeometry(spot, vol, drift, dt, drifts)
     else:
-        base = TrinomialGeometry(spot, vol, drift, dt, stretch)
+        base = TrinomialGeometry(spot, vol, drift, dt, stretch, drifts)
     if pv0 == 0.0 and not np.any(offsets):
         return base
     return EscrowedGeometry(base, offsets)

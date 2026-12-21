@@ -30,6 +30,7 @@ mathematical correctness, numerical stability, convergence and reproducibility.
 | 10 | Calibration: implied volatility surface from listed calls and puts (American CRR), equity carry and borrow cost from put-call parity, volatility of a convertible (conversion price, bond horizon), volatility / spread / hazard rate implied by a market price | `cbresearch.calibration` |
 | 11 | Contract clauses: contingent conversion (stock price trigger until the free conversion date) in every pricer, make-whole table (extra shares on conversion after a call, fundamental change scenario) | `cbresearch.instruments.clauses`, `cbresearch.pricing.events` |
 | 12 | Discrete cash dividends: jump condition in the PDEs, escrowed model (Beneder–Vorst volatility) in the trees and closed forms, dividend protection, forecasts from the snapshot history, dividends in the hedge simulator | `cbresearch.market.dividends` |
+| 13 | Rate and credit term structures: zero curves (piecewise-flat forwards), forward rate and spread per time step in the PDEs, trees and Monte Carlo, bond floor on the curves, parallel-shift Rho, risk-free curve from the snapshot (Treasuries or ECB) | `cbresearch.market.curves` |
 
 ```python
 from cbresearch.hedging import ValueSurface, simulate_paths, hedge_times, delta_hedge, HedgeCosts
@@ -85,7 +86,8 @@ pytest -m slow            # convergence and cross-model validation
 * TF models book a call as **equity** by default (original TF convention); `call_treatment="cash"`
   books it in the cash component.
 * Time is measured in **year fractions** (ACT/365F when converted from dates).
-* Rates are continuously compounded.
+* Rates are continuously compounded. `MarketData` takes flat `rate` / `credit_spread`, or
+  term structures `rate_curve` / `credit_curve` (`ZeroCurve`, set with `with_curves`).
 * Greeks units: Delta per unit of S, Gamma per unit of S², Vega per 1 vol point,
   Rho and credit sensitivity per 1 bp, Theta per calendar day.
 
@@ -147,7 +149,8 @@ from, how to calibrate it and where it is saved.
 
 * [`docs/theory/`](docs/theory/index.md): one note per model (conventions, bond floor,
   Black–Scholes approximation, CRR, trinomial, Tsiveriotis–Fernandes, TF PDE, Greeks,
-  convergence, AFV hedge model, delta hedging, calibration, contract clauses, discrete dividends, Monte Carlo).
+  convergence, AFV hedge model, delta hedging, calibration, contract clauses, discrete dividends, Monte Carlo,
+  term structures).
 * `notebooks/00_introduction/00_model_comparison.ipynb`: all models side by side, and why their
   prices differ (contract features, credit treatment, numerical error).
 * `notebooks/01_*` to `notebooks/06_*`, `notebooks/08_credit_models/` and

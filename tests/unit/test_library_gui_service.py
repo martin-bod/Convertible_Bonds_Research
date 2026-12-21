@@ -1,6 +1,7 @@
 """Back end of the library GUI: term sheets, snapshots, market comparison."""
 
 import dataclasses
+import math
 from datetime import date
 from pathlib import Path
 
@@ -8,16 +9,20 @@ import pytest
 
 from cbresearch.gui.library_service import (
     CONVERSION_MODES,
+    RATE_MODES,
     VOL_CHOICES,
     bond_at,
     bond_choices,
     clean_price,
     compare,
+    curve_market,
+    curve_text,
     input_gaps,
     market_inputs,
     saved_snapshots,
     snapshot_rows,
     term_rows,
+    uses_rate_curve,
     verify_map,
 )
 from cbresearch.gui.service import Model, ModelSpec
@@ -112,3 +117,31 @@ def test_input_gaps() -> None:
     assert input_gaps(snap, "0.25", "100") == {}
     no_options = dataclasses.replace(snap, options=[])
     assert "volatility" in input_gaps(no_options, "0.25", "100")
+
+
+def test_risk_free_curve_from_the_snapshot() -> None:
+    """The curve mode keeps the form's rate at maturity and changes the price."""
+    snap = dataclasses.replace(_snapshot(), treasury_yields={"^IRX": 4.0, "^FVX": 4.7, "^TNX": 4.9})
+    curve = snap.rate_curve()
+    assert curve.times == (0.25, 5.0, 10.0)
+    assert curve.zero_rate(5.0) == pytest.approx(2.0 * math.log1p(4.7 / 200.0))
+    assert "0.25y" in curve_text(snap)
+    assert curve_text(dataclasses.replace(snap, treasury_yields={})) == "not in this snapshot"
+    eur = dataclasses.replace(snap, currency="EUR", treasury_yields={"1Y": 2.5, "10Y": 3.0})
+    assert eur.rate_curve().zero_rate(10.0) == pytest.approx(0.03)
+
+    label = next(k for k, v in RATE_MODES.items() if v == "curve")
+    assert uses_rate_curve(snap, label)
+    assert not uses_rate_curve(snap, next(iter(RATE_MODES)))
+    assert not uses_rate_curve(None, label)
+
+    terms = load_terms(BOND)
+    day = date(2027, 3, 1)  # after the snapshot: the curve is rolled
+    bond = bond_at(terms, day, next(iter(CONVERSION_MODES)))
+    flat = market_inputs(snap, terms, "historical").to_market()
+    market = curve_market(flat, snap, bond.maturity, day)
+    assert market.rate_curve is not None
+    assert market.rate == pytest.approx(flat.rate)
+    assert market.rate_curve.zero_rate(bond.maturity) == pytest.approx(flat.rate)
+    assert market.credit_curve is None
+    assert clean_price(bond, market, SPEC) != pytest.approx(clean_price(bond, flat, SPEC), abs=1e-4)

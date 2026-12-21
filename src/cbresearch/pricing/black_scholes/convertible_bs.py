@@ -47,7 +47,9 @@ class BlackScholesApproximation:
     """Bond floor plus κ European calls.
 
     Discrete dividends use the escrowed model: the call is written on
-    ``S − PV(dividends before T)``.
+    ``S − PV(dividends before T)``. With term structures the bond floor is discounted
+    on the curves and the call priced with the zero rates at maturity
+    (:meth:`MarketData.flattened`).
 
     Parameters
     ----------
@@ -73,6 +75,7 @@ class BlackScholesApproximation:
         """Return ``B + κ·C_BS``."""
         self._check(bond)
         floor = bond_floor(bond, market)
+        market = market.flattened(bond.maturity)
         call = call_price(
             escrowed_spot(
                 market.spot, market.dividends_before(bond.maturity), market.rate, bond.maturity
@@ -102,6 +105,8 @@ class BlackScholesApproximation:
         """
         self._check(bond)
         kappa = bond.conversion_ratio
+        floor = bond_floor(bond, market)
+        market = market.flattened(bond.maturity)
         g = call_greeks(
             escrowed_spot(
                 market.spot, market.dividends_before(bond.maturity), market.rate, bond.maturity
@@ -112,7 +117,6 @@ class BlackScholesApproximation:
             market.equity_yield,
             market.volatility,
         )
-        floor = bond_floor(bond, market)
         dfloor_dy = -macaulay_duration(bond, market.risky_rate) * floor
         theta_year = market.risky_rate * floor + kappa * g.theta
         return Greeks(

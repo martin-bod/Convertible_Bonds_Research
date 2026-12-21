@@ -221,7 +221,7 @@ def breakeven(
     v0, delta, gamma = float(p0.value[0]), float(p0.delta[0]), float(p0.gamma[0])
     theta = (v1 - v0) / (t1 - t0)
     carry = (
-        market.rate * (delta * s - v0)
+        market.forward_rates(np.array([t0, t1]))[0] * (delta * s - v0)
         - market.dividend_yield * delta * s
         - market.borrow_cost * max(delta, 0.0) * s
     )

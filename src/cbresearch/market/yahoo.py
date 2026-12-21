@@ -36,6 +36,7 @@ from cbresearch.calibration.vanilla import OptionKind, implied_vol
 from cbresearch.calibration.vol_surface import VolSurface
 from cbresearch.core.exceptions import ValidationError
 from cbresearch.instruments.schedule import year_fraction
+from cbresearch.market.curves import ZeroCurve
 from cbresearch.market.dividends import DividendSchedule
 from cbresearch.market.market_data import MarketData
 from cbresearch.market.options import implied_volatility
@@ -141,6 +142,28 @@ class MarketSnapshot:
         vols = np.array([o.implied_vol for o in quotes])
         order = np.argsort(strikes)
         return float(np.interp(strike, strikes[order], vols[order]))
+
+    def rate_curve(self) -> ZeroCurve:
+        """Risk-free zero curve from the stored yields, continuously compounded.
+
+        US Treasuries (``USD``: 13 weeks, 5 and 10 years, bond-equivalent yields
+        converted) or the ECB AAA spot curve (``EUR``: 3 months to 10 years).
+        """
+        if self.currency == "EUR":
+            pairs = [
+                (ECB_TENORS[k], v / 100.0)
+                for k, v in self.treasury_yields.items()
+                if k in ECB_TENORS
+            ]
+        else:
+            pairs = [
+                (TREASURIES[k], continuous_from_bond_equivalent(v))
+                for k, v in self.treasury_yields.items()
+                if k in TREASURIES
+            ]
+        if not pairs:
+            raise ValidationError("no risk-free yields in this snapshot")
+        return ZeroCurve.from_pairs(pairs)
 
     @property
     def valuation_date(self) -> date:

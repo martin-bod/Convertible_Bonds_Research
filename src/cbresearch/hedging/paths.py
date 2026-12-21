@@ -9,7 +9,8 @@ return of the share **including** the jump, so the pre-default drift is
 .. math:: dS/S = (μ + pη)\,dt + σ\,dW - η\,dN .
 
 Under the hedger's risk-neutral measure ``μ = r − q − b``
-(:func:`risk_neutral_drift`). Each step is exact for the diffusion (log-Euler); the
+(:func:`risk_neutral_drift`; with a risk-free curve, ``r`` is the forward rate of
+each step, :func:`risk_neutral_drifts`). Each step is exact for the diffusion (log-Euler); the
 default probability over a step is ``1 − exp(−p(S_{k−1})Δt)``, with default dated at
 the end of the step.
 
@@ -116,6 +117,12 @@ def risk_neutral_drift(market: MarketData) -> float:
     return market.rate - market.equity_yield
 
 
+def risk_neutral_drifts(market: MarketData, times: FloatArray) -> FloatArray:
+    """``r_k − q − b`` over each step of ``times``, ``r_k`` the forward rate."""
+    out: FloatArray = market.forward_rates(times) - market.equity_yield
+    return out
+
+
 def hedge_times(
     horizon: float, steps_per_year: int = 252, extra: tuple[float, ...] = ()
 ) -> FloatArray:
@@ -142,7 +149,7 @@ def simulate_paths(
     times: FloatArray,
     *,
     volatility: float,
-    drift: float,
+    drift: float | FloatArray,
     n_paths: int,
     seed: int | None = None,
     default: DefaultScenario | None = None,
@@ -152,7 +159,8 @@ def simulate_paths(
     """Simulate ``n_paths`` share price paths on ``times`` (see the module docstring).
 
     ``volatility`` is the *realised* volatility of the scenario, which need not equal
-    the implied volatility used to price and hedge. With ``antithetic`` the normal
+    the implied volatility used to price and hedge. ``drift`` is a number or one value
+    per step (:func:`risk_neutral_drifts`). With ``antithetic`` the normal
     draws come in ``±Z`` pairs (``n_paths`` must then be even).
     """
     require_positive("spot", spot)
@@ -173,6 +181,7 @@ def simulate_paths(
     u = rng.random((n_paths, n_steps)) if default is not None else None
 
     dt = np.diff(t)
+    drifts = np.broadcast_to(np.asarray(drift, dtype=np.float64), (n_steps,))
     spots = np.empty((n_paths, n_steps + 1))
     spots[:, 0] = spot
     default_index = np.full(n_paths, -1, dtype=np.int64)
@@ -182,7 +191,7 @@ def simulate_paths(
         s = spots[:, k]
         p = default.intensity(s) if default is not None else np.zeros(n_paths)
         eta = default.eta if default is not None else 0.0
-        mu = drift + p * eta
+        mu = drifts[k] + p * eta
         spots[:, k + 1] = s * np.exp(
             (mu - 0.5 * volatility**2) * dt[k] + volatility * math.sqrt(dt[k]) * z[:, k]
         )

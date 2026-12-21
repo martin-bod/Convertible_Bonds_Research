@@ -24,6 +24,10 @@ expectation operator from one level to the previous one. The engine
 
 With ``r_c = 0`` the four schemes give identical prices.
 
+Term structures: the nodes keep a constant spacing, while the transition
+probabilities use the drift ``r_n − q`` of each level (``drifts``) and the
+discount factors the forward rate and spread of each step.
+
 Coupons are added after the exercise policy (decisions are taken ex-coupon, see
 :mod:`cbresearch.pricing.time_grid`). ``call_treatment`` only matters for the
 ``tf`` scheme (see :class:`~cbresearch.pricing.policy.CallTreatment`).
@@ -78,6 +82,20 @@ class LatticeGeometry(Protocol):
         ...
 
 
+def _all_drifts(drift: float, drifts: FloatArray | None) -> list[float]:
+    """Distinct drifts of a lattice, for the probability checks."""
+    if drifts is None:
+        return [drift]
+    return [float(x) for x in np.unique(drifts)]
+
+
+def _level_drift(drift: float, drifts: FloatArray | None, level: int) -> float:
+    """Drift from ``level`` to ``level + 1``."""
+    if drifts is None:
+        return drift
+    return float(drifts[min(max(level, 0), len(drifts) - 1)])
+
+
 @dataclass(frozen=True, slots=True)
 class BinomialGeometry:
     r"""Cox–Ross–Rubinstein lattice.
@@ -90,15 +108,23 @@ class BinomialGeometry:
     volatility: float
     drift: float  # r - q
     dt: float
+    drifts: FloatArray | None = None
+    """Optional drift ``r_n − q`` from level ``n`` to ``n + 1`` (term structures)."""
 
     def __post_init__(self) -> None:
         require_positive("dt", self.dt)
-        p = self.up_probability
-        if not 0.0 < p < 1.0:
-            raise ArbitrageError(
-                f"CRR probability p={p:.6g} not in (0, 1): increase the number of steps "
-                f"(need Δt < σ²/(r−q)²)"
-            )
+        for mu in _all_drifts(self.drift, self.drifts):
+            p = self._up(mu)
+            if not 0.0 < p < 1.0:
+                raise ArbitrageError(
+                    f"CRR probability p={p:.6g} not in (0, 1): increase the number of steps "
+                    f"(need Δt < σ²/(r−q)²)"
+                )
+
+    def _up(self, drift: float) -> float:
+        u = math.exp(self.log_step)
+        d = 1.0 / u
+        return (math.exp(drift * self.dt) - d) / (u - d)
 
     @property
     def log_step(self) -> float:
@@ -107,10 +133,8 @@ class BinomialGeometry:
 
     @property
     def up_probability(self) -> float:
-        """Risk-neutral probability of an up move."""
-        u = math.exp(self.log_step)
-        d = 1.0 / u
-        return (math.exp(self.drift * self.dt) - d) / (u - d)
+        """Risk-neutral probability of an up move (constant drift)."""
+        return self._up(self.drift)
 
     def spots(self, level: int) -> FloatArray:
         """``S_0 e^{(2j − n)σ√Δt}``."""
@@ -119,7 +143,7 @@ class BinomialGeometry:
 
     def expectation(self, next_values: FloatArray) -> FloatArray:
         """``p·V_up + (1 − p)·V_down``."""
-        p = self.up_probability
+        p = self._up(_level_drift(self.drift, self.drifts, len(next_values) - 2))
         return p * next_values[1:] + (1.0 - p) * next_values[:-1]
 
 
@@ -138,16 +162,19 @@ class TrinomialGeometry:
     drift: float  # r - q
     dt: float
     stretch: float = math.sqrt(3.0)
+    drifts: FloatArray | None = None
+    """Optional drift ``r_n − q`` from level ``n`` to ``n + 1`` (term structures)."""
 
     def __post_init__(self) -> None:
         require_positive("dt", self.dt)
         require_positive("stretch", self.stretch)
-        pu, pm, pd = self.probabilities
-        if min(pu, pm, pd) < 0.0:
-            raise ArbitrageError(
-                f"trinomial probabilities ({pu:.4g}, {pm:.4g}, {pd:.4g}) not all >= 0: "
-                "increase the number of steps or adjust the stretch λ (need λ >= 1)"
-            )
+        for mu in _all_drifts(self.drift, self.drifts):
+            pu, pm, pd = self._probabilities(mu)
+            if min(pu, pm, pd) < 0.0:
+                raise ArbitrageError(
+                    f"trinomial probabilities ({pu:.4g}, {pm:.4g}, {pd:.4g}) not all >= 0: "
+                    "increase the number of steps or adjust the stretch λ (need λ >= 1)"
+                )
 
     @property
     def log_step(self) -> float:
@@ -156,8 +183,11 @@ class TrinomialGeometry:
 
     @property
     def probabilities(self) -> tuple[float, float, float]:
-        """``(p_u, p_m, p_d)``."""
-        nu = self.drift - 0.5 * self.volatility**2
+        """``(p_u, p_m, p_d)`` (constant drift)."""
+        return self._probabilities(self.drift)
+
+    def _probabilities(self, drift: float) -> tuple[float, float, float]:
+        nu = drift - 0.5 * self.volatility**2
         dx = self.log_step
         a = (self.volatility**2 * self.dt + (nu * self.dt) ** 2) / dx**2
         b = nu * self.dt / dx
@@ -170,7 +200,8 @@ class TrinomialGeometry:
 
     def expectation(self, next_values: FloatArray) -> FloatArray:
         """``p_u V_up + p_m V_mid + p_d V_down``."""
-        pu, pm, pd = self.probabilities
+        level = (len(next_values) - 3) // 2
+        pu, pm, pd = self._probabilities(_level_drift(self.drift, self.drifts, level))
         return pu * next_values[2:] + pm * next_values[1:-1] + pd * next_values[:-2]
 
 
@@ -289,7 +320,8 @@ def _smoothed_last_step(
     strike = (redeem - conv_cash) / kappa
     if strike <= 0.0:
         return None
-    forward = spots * math.exp((market.rate - market.equity_yield) * dt)
+    rate = float(market.forward_rates(terms.times[-2:])[0])
+    forward = spots * math.exp((rate - market.equity_yield) * dt)
     sd = market.volatility * math.sqrt(dt)
     d1 = (np.log(forward / strike) + 0.5 * sd * sd) / sd
     d2 = d1 - sd
@@ -323,8 +355,8 @@ def roll_back(
         raise ValidationError("lattice pricing requires a uniform time grid")
 
     scheme = Discounting(discounting)
-    df_r = math.exp(-market.rate * dt)
-    df_y = math.exp(-market.risky_rate * dt)
+    rates = market.forward_rates(times)
+    risky = rates + market.forward_spreads(times)
 
     smoothed = (
         _smoothed_last_step(geometry.spots(N - 1), bond, terms, market, dt) if smoothing else None
@@ -345,6 +377,8 @@ def roll_back(
     for n in range(N - 1, -1, -1):
         spots = geometry.spots(n)
         cpn = float(terms.coupon[n])
+        df_r = math.exp(-float(rates[n]) * dt)
+        df_y = math.exp(-float(risky[n]) * dt)
         if smoothed is not None and n == N - 1:
             ev, ec, ep = smoothed
         else:
@@ -361,7 +395,7 @@ def roll_back(
             hold_v = df_y * ev
             hold_c = hold_v
         else:  # BLENDED
-            rate = ep * market.rate + (1.0 - ep) * market.risky_rate
+            rate = ep * float(rates[n]) + (1.0 - ep) * float(risky[n])
             hold_v = np.exp(-rate * dt) * ev
             hold_c = hold_v
         res = _apply(hold_v, hold_c, spots, bond, terms, n, call_treatment)

@@ -12,6 +12,9 @@ It does not depend on the share price, and it is **not** a component of the
 convertible price in the Tsiveriotis–Fernandes decomposition (see
 :class:`cbresearch.pricing.base.PricingResult`).
 
+With term structures (:attr:`MarketData.risky_curve`) each flow is discounted with
+the risky discount factor of its date, ``B = Σ a_i P_r(0, t_i) e^{−s(t_i) t_i}``.
+
 With continuous compounding and flat rates, the yield to maturity of the floor is
 ``y`` itself and the modified duration equals the Macaulay duration.
 """
@@ -38,9 +41,12 @@ def present_value(times: Sequence[float], amounts: Sequence[float], rate: float)
 
 
 def bond_floor(bond: ConvertibleBond, market: MarketData) -> float:
-    """Straight-bond value of ``bond`` discounted at ``r + r_c`` (dirty)."""
+    """Straight-bond value of ``bond`` discounted at ``r + r_c`` (dirty), or on the curves."""
     times, amounts = bond.cash_flows()
-    return present_value(times, amounts, market.risky_rate)
+    if not market.has_term_structure:
+        return present_value(times, amounts, market.risky_rate)
+    df = market.risky_curve.discount_factor(np.asarray(times, dtype=np.float64))
+    return float(np.sum(np.asarray(amounts, dtype=np.float64) * df))
 
 
 def put_adjusted_bond_floor(bond: ConvertibleBond, market: MarketData) -> float:
@@ -54,13 +60,17 @@ def put_adjusted_bond_floor(bond: ConvertibleBond, market: MarketData) -> float:
     accrued interest), so these points capture the exercise decision for
     non-negative rates.
     """
-    y = market.risky_rate
+    curve = market.risky_curve
     times, amounts = bond.cash_flows()
+
+    def disc(a: float, b: float) -> float:
+        """Risky discount factor from ``b`` back to ``a``."""
+        return curve.discount_factor(b) / curve.discount_factor(a)
 
     def pv_between(t0: float, a: float, b: float) -> float:
         """Value at ``t0`` of the cash flows paid in ``[a, b)``."""
         return sum(
-            amt * math.exp(-y * (ti - t0))
+            amt * disc(t0, ti)
             for ti, amt in zip(times, amounts, strict=True)
             if a - _TIME_TOL <= ti < b - _TIME_TOL
         )
@@ -80,10 +90,10 @@ def put_adjusted_bond_floor(bond: ConvertibleBond, market: MarketData) -> float:
     for t in reversed(ordered):
         hold = pv_between(t, t, t_next)
         if math.isfinite(t_next):
-            hold += w_next * math.exp(-y * (t_next - t))
+            hold += w_next * disc(t, t_next)
         w_next = max(hold, dates[t])
         t_next = t
-    return pv_between(0.0, 0.0, t_next) + w_next * math.exp(-y * t_next)
+    return pv_between(0.0, 0.0, t_next) + w_next * curve.discount_factor(t_next)
 
 
 def yield_to_maturity(bond: ConvertibleBond, dirty_price: float) -> float:

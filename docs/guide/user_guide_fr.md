@@ -53,7 +53,13 @@ Installation des dépendances optionnelles : `pip install -e ".[gui,market]"`.
      les données Yahoo + FRED, qui sont enregistrées dans `data/market/` ;
    - choisis la **volatilité** : surface calibrée au prix de conversion et à l'horizon de
      l'obligation (recommandé, par défaut), implicite au prix de conversion ou ATM sur
-     l'échéance la plus longue, ou historique 1 an.
+     l'échéance la plus longue, ou historique 1 an ;
+   - choisis les **taux** : *Flat* (un seul taux, le taux zéro à l'échéance : le
+     comportement d'avant, par défaut) ou *Risk-free curve* (la courbe Treasury ou BCE du
+     snapshot, décalée à la date de valorisation et translatée pour que son taux zéro à
+     l'échéance soit le taux de la colonne 3 ; les pricers utilisent alors le taux forward
+     de chaque pas de temps). Le spread de crédit reste plat. Enregistré dans les jeux de
+     paramètres. Note théorique 15.
 4. **Marché** (colonne 3) : les champs remplis par le snapshot restent modifiables.
    Le **coût d'emprunt b** est rempli avec l'estimation tirée de la parité put-call quand
    le snapshot contient des puts (snapshots téléchargés depuis la version calibration),
@@ -93,7 +99,7 @@ couvreur est `dS/S = (r − q − b) dt + σ dW`. Avec le hedge model, l'action 
 |---|---|---|---|---|
 | **Spot S** | Valeur de conversion κS | Yahoo (clôture) | Idem, ou prix du jour saisi | snapshot, jeu |
 | **Volatilité σ** | Valeur de l'option de conversion. Paramètre dominant. | **Surface calibrée** (calls et puts, jusqu'à 6 échéances avant la maturité de la CB, vols implicites américaines) lue au **prix de conversion** et à l'**horizon** de la CB (premier put, sinon maturité ; plate au-delà de la dernière échéance). Pas d'options Yahoo sur les actions européennes : vol historique | Vol historique (souvent sous-estimée pour la CB), vol d'émetteurs comparables, ou **vol implicite tirée du prix de la CB** | snapshot, jeu |
-| **Taux sans risque r** | Actualisation, tendance de l'action | USD : Treasuries Yahoo (13 semaines, 5 ans, 10 ans) ; EUR : courbe AAA zone euro de la BCE ; interpolés à l'échéance | Idem | snapshot, jeu |
+| **Taux sans risque r** | Actualisation, tendance de l'action | USD : Treasuries Yahoo (13 semaines, 5 ans, 10 ans) ; EUR : courbe AAA zone euro de la BCE ; interpolés à l'échéance. Avec *Rates = Risk-free curve*, toute la courbe est utilisée, décalée pour que son taux zéro à l'échéance soit la valeur saisie ici | Idem | snapshot, jeu |
 | **Rendement du dividende q** | Tendance r − q − b | Dividendes des 12 derniers mois / spot | Idem, corrigé des annonces | snapshot, jeu |
 | **Spread de crédit r_c** | Plancher obligataire, partie cash du TF, intensité de défaut p0 = r_c/(1 − R) | Indice FRED ICE BofA OAS de la catégorie de notation | Obligations classiques de l'émetteur (TRACE), CDS, notation + ajustement, ou **spread implicite tiré du prix de la CB** | snapshot, jeu |
 | **Coût d'emprunt b** | Tendance r − q − b, comme un dividende supplémentaire. N'affecte pas le plancher. | **Parité put-call** de l'échéance la plus longue avec des puts : `b = max(y − q, 0)` (§ 4.1) | Prime broker ou IB : souvent 2 à 20 %, **décisif** | snapshot (estimation), jeu |
@@ -305,7 +311,8 @@ Voir [`library/README.md`](../../library/README.md) (en anglais). En résumé :
 | Limite | Effet | Prévu |
 |---|---|---|
 | Déclencheurs appliqués instantanément (sauf en Monte Carlo) | Arbres et PDE ignorent le décompte sur 20 jours sur 30 et le décalage trimestriel ; le modèle Monte Carlo les compte, avec un biais de régression d'environ 0,1 à 0,2 pour 100 | Condition de parité de la conversion contingente |
-| Vol plate dans les pricers, courbes de taux et de crédit plates | La surface est lue en un point (prix de conversion, horizon) ; pas de vol locale ni stochastique | Vol locale dans la PDE ; courbes de taux et de crédit |
+| Vol plate dans les pricers | La surface est lue en un point (prix de conversion, horizon) ; pas de vol locale ni stochastique | Vol locale dans la PDE |
+| Taux déterministes ; courbe de crédit non alimentée par les données | Courbe sans risque à 3 points Treasury (USD) ou courbe BCE (EUR) ; spread de crédit plat dans la GUI (courbes de crédit via la bibliothèque) ; pas de corrélation taux–action | Courbes de spread CDS ou d'obligations classiques ; modèle de taux court |
 | Dividendes discrets répétés à partir des 12 derniers mois ; protection valorisée comme « pas de dividende » | Voir § 7 | Prévisions à partir des annonces ; κ comme variable d'état |
 | Coût d'emprunt par la parité put-call, plancher à 0 | Le financement des options se mélange à b | Taux IB via l'API |
 | Pas de prix de marché automatique | Saisie manuelle | TRACE |

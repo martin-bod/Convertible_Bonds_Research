@@ -39,6 +39,10 @@ DIVIDEND_MODES: dict[str, str] = {
     "Continuous yield (trailing 12 months)": "yield",
     "Discrete (last 12 months repeated)": "discrete",
 }
+RATE_MODES: dict[str, str] = {
+    "Flat (zero rate at maturity)": "flat",
+    "Risk-free curve (snapshot)": "curve",
+}
 CONVERSION_MODES: dict[str, ConversionMode] = {
     "Contingent (stock price trigger until the free period)": "contingent",
     "Any time (contingent conditions ignored)": "anytime",
@@ -225,6 +229,26 @@ def uses_discrete_dividends(snap: MarketSnapshot | None, mode_label: str) -> boo
     )
 
 
+def uses_rate_curve(snap: MarketSnapshot | None, mode_label: str) -> bool:
+    """Whether the curve mode applies (it needs a snapshot with risk-free yields)."""
+    return snap is not None and RATE_MODES.get(mode_label) == "curve" and bool(snap.treasury_yields)
+
+
+def curve_market(
+    market: MarketData, snap: MarketSnapshot, maturity: float, valuation_date: date
+) -> MarketData:
+    """``market`` with the snapshot's risk-free curve, seen from ``valuation_date``.
+
+    The curve is shifted in parallel so that its zero rate at the bond ``maturity``
+    (years from ``valuation_date``) is the form's rate ``market.rate``: the flat and
+    curve modes then agree at maturity, and editing the rate shifts the curve.
+    The credit spread stays flat.
+    """
+    curve = snap.rate_curve().rolled(year_fraction(snap.valuation_date, valuation_date))
+    curve = curve.shifted(market.rate - curve.zero_rate(maturity))
+    return market.with_curves(curve, market.credit_curve, horizon=maturity)
+
+
 def market_inputs(
     snap: MarketSnapshot,
     terms: TermSheet,
@@ -258,6 +282,14 @@ def market_inputs(
     return MarketInputs(md.spot, md.volatility, md.rate, q, md.credit_spread, b)
 
 
+def curve_text(snap: MarketSnapshot) -> str:
+    """Pillars of the snapshot's risk-free zero curve, for display."""
+    if not snap.treasury_yields:
+        return "not in this snapshot"
+    c = snap.rate_curve()
+    return ", ".join(f"{t:g}y {z:.2%}" for t, z in zip(c.times, c.rates, strict=True))
+
+
 def snapshot_rows(snap: MarketSnapshot, terms: TermSheet) -> list[tuple[str, str]]:
     """Where the market data comes from, for display."""
     kc = terms.conversion_price
@@ -267,6 +299,7 @@ def snapshot_rows(snap: MarketSnapshot, terms: TermSheet) -> list[tuple[str, str
         ("Options expiries", f"{len(expiries)}, last {snap.option_expiry or 'none'}"),
         ("Usable calls / puts", f"{len(snap.options)} / {len(snap.puts)}"),
         ("Rate source", snap.rate_source),
+        ("Risk-free curve", curve_text(snap)),
         ("Credit source", snap.credit_source),
         ("Trailing dividend yield", f"{snap.dividend_yield:.2%}"),
         ("Dividend protection", terms.dividend_protection),
@@ -378,7 +411,10 @@ def compare(
         xtol=1e-6,
     )
     spread = solve_bracket(
-        lambda c: clean_price(bond, replace(market, credit_spread=c), spec) - market_price,
+        lambda c: (
+            clean_price(bond, market.bumped(credit_spread=c - market.credit_spread), spec)
+            - market_price
+        ),
         0.0,
         0.30,
         xtol=1e-6,
@@ -390,6 +426,7 @@ __all__ = [
     "CONVERSION_MODES",
     "DIVIDEND_MODES",
     "MARKET_DATA",
+    "RATE_MODES",
     "VERIFY_TARGETS",
     "VOL_CHOICES",
     "Comparison",
@@ -400,6 +437,8 @@ __all__ = [
     "bond_horizon",
     "calibrate",
     "compare",
+    "curve_market",
+    "curve_text",
     "discrete_dividends",
     "download_snapshot",
     "input_gaps",
@@ -408,5 +447,6 @@ __all__ = [
     "snapshot_rows",
     "term_rows",
     "uses_discrete_dividends",
+    "uses_rate_curve",
     "verify_map",
 ]

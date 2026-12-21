@@ -18,6 +18,7 @@ from cbresearch.hedging.paths import (
     SpotPaths,
     hedge_times,
     risk_neutral_drift,
+    risk_neutral_drifts,
     simulate_paths,
 )
 from cbresearch.hedging.simulator import (
@@ -52,5 +53,6 @@ __all__ = [
     "delta_hedge",
     "hedge_times",
     "risk_neutral_drift",
+    "risk_neutral_drifts",
     "simulate_paths",
 ]

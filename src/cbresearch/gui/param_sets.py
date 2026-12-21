@@ -50,6 +50,7 @@ class ParamSet:
     conversion_mode: str = ""
     vol_choice: str = ""
     dividend_mode: str = ""
+    rate_mode: str = ""
     snapshot: str | None = None
     note: str = ""
     updated: str = ""
@@ -80,6 +81,7 @@ class ParamSet:
             conversion_mode=raw.get("conversion_mode", ""),
             vol_choice=raw.get("vol_choice", ""),
             dividend_mode=raw.get("dividend_mode", ""),
+            rate_mode=raw.get("rate_mode", ""),
             snapshot=raw.get("snapshot"),
             note=raw.get("note", ""),
             updated=raw.get("updated", ""),

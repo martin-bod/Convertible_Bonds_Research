@@ -6,6 +6,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- Rate and credit term structures `cbresearch.market.curves`: `ZeroCurve` (linear in
+  `z(t)·t`, piecewise-flat forwards, flat zero rate outside the pillars; `shifted`,
+  `rolled`), `SpreadedCurve`, `TermStructure` protocol. `MarketData.rate_curve` /
+  `credit_curve` (`with_curves`, `forward_rates`, `forward_spreads`, `flattened`);
+  bumps shift the curves in parallel. The TF and hedge-model PDEs, the trees (level
+  drifts and discount factors), Monte Carlo and the hedging simulator use the forward
+  rate and spread (hazard) of each time step; the bond floor and the TF closed form
+  discount on the curves; the Black–Scholes approximation prices the call at the
+  maturity zero rates. Without curves prices are unchanged.
+  `MarketSnapshot.rate_curve()` (Treasuries or ECB yields of the snapshot); CB Pricer Arb
+  *Rates* choice (flat or risk-free curve shifted to the form's rate at maturity), saved
+  in parameter sets. Theory note `docs/theory/15_term_structures.md`.
 - *Hedging* tab in CB Pricer and CB Pricer Arb (`cbresearch.gui.hedging_service`):
   delta-hedge simulation of the priced bond (realised vol, horizon, daily / weekly /
   monthly rebalancing, paths, share cost, hedge ratio, funding spread, purchase price,

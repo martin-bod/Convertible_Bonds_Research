@@ -40,6 +40,11 @@ Recovery bases
     then ``V`` is re-solved as an LCP with ``RB`` as explicit source, and
     ``B = min(B, V)``, ``C = V − B``. With ``R = 0`` both bases give the same ``V``.
 
+Term structures
+---------------
+Each time step uses the forward rate ``r_n`` and the hazard
+``p0_n = r_{c,n}/(1 − R)`` of the forward spread of its interval.
+
 Special cases
 -------------
 * ``η = 1, R = 0``: no source term; the problem is the no-default one with ``r``
@@ -110,7 +115,7 @@ class HazardPDESolution:
     bond_component: FloatArray | None
     """``B`` for the ``bond_component`` recovery basis, ``None`` otherwise."""
     hazard: FloatArray
-    """``p(S)`` at the grid nodes."""
+    """``p(S)`` at the grid nodes (over the first time step with a credit curve)."""
     times: FloatArray
     peclet: float
     """Largest cell Péclet number of the drift ``r + pη − q − σ²/2``."""
@@ -187,6 +192,16 @@ class _Setup:
             ),
         )
         return res.value
+
+
+@dataclass(frozen=True, slots=True)
+class _Step:
+    """Per-step quantities (they change only with the forward rate and hazard)."""
+
+    setup: _Setup
+    op_v: BlackScholesOperator
+    op_b: BlackScholesOperator
+    upwind_nodes: int
 
 
 def _lcp_sub_steps(
@@ -277,15 +292,30 @@ class HazardPDEPricer:
 
         m = self.model
         S = grid.spots
-        p = m.hazard_rate(S, bond, market)
-        sigma, r, q = market.volatility, market.rate, market.equity_yield
-        nu = r + p * m.eta - q - 0.5 * sigma**2
-        op_v = BlackScholesOperator(sigma, nu, r + p, grid.dx, upwind=True)
-        setup = _Setup(bond, terms, S, p, m, r, q)
+        sigma, q = market.volatility, market.equity_yield
         coupled = m.basis is RecoveryBasis.BOND_COMPONENT and m.recovery > 0.0
-        op_b = BlackScholesOperator(sigma, nu, r + p * (1.0 - m.recovery), grid.dx, upwind=True)
+        rates = market.forward_rates(times)
+        hazards = m.base_hazards(market, times)
+        cache: dict[tuple[float, float], _Step] = {}
+
+        def step(n: int) -> _Step:
+            """Hazard, operators and setup over step ``n`` (forward rate and hazard)."""
+            key = (float(rates[n]), float(hazards[n]))
+            if key not in cache:
+                r_n = key[0]
+                p_n = m.hazard_rate(S, bond, market, key[1])
+                nu = r_n + p_n * m.eta - q - 0.5 * sigma**2
+                op_v = BlackScholesOperator(sigma, nu, r_n + p_n, grid.dx, upwind=True)
+                op_b = BlackScholesOperator(
+                    sigma, nu, r_n + p_n * (1.0 - m.recovery), grid.dx, upwind=True
+                )
+                upwind = int(np.sum(np.abs(nu[1:-1]) * grid.dx / sigma**2 > 1.0))
+                cache[key] = _Step(_Setup(bond, terms, S, p_n, m, r_n, q), op_v, op_b, upwind)
+            return cache[key]
 
         N = terms.n_steps
+        setup = step(N - 1).setup
+
         averaged = cell_averaged_maturity_values(grid, bond, terms) if self.cell_averaging else None
         redeem = bond.redemption_amount + float(terms.coupon[N])
         V = setup.project(np.full(S.shape, redeem), N) if averaged is None else averaged[0]
@@ -306,6 +336,8 @@ class HazardPDEPricer:
                 sub = [(dtau, self.theta)]
             since_event += 1
             obstacles = exercise_obstacles(bond, terms, n, S)
+            st = step(n)
+            setup, op_v, op_b = st.setup, st.op_v, st.op_b
 
             if not coupled:
                 src = setup.default_source(n, recovered_face)
@@ -328,14 +360,15 @@ class HazardPDEPricer:
             if n == 1:
                 value_next = V
 
+        first = step(0)
         return HazardPDESolution(
             grid,
             V,
             B if coupled else None,
-            p,
+            first.setup.hazard,
             times,
-            op_v.peclet,
-            int(np.sum(np.abs(nu[1:-1]) * grid.dx / sigma**2 > 1.0)),
+            max(st.op_v.peclet for st in cache.values()),
+            max(st.upwind_nodes for st in cache.values()),
             value_next,
             max_iters,
             np.array(rows[::-1]) if keep_history else None,

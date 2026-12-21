@@ -20,12 +20,14 @@ from cbresearch.gui.app import INK_2, MARKET_FIELDS, Field, InputError, PricerAp
 from cbresearch.gui.library_service import (
     CONVERSION_MODES,
     DIVIDEND_MODES,
+    RATE_MODES,
     VOL_CHOICES,
     Comparison,
     bond_at,
     bond_choices,
     calibrate,
     compare,
+    curve_market,
     discrete_dividends,
     download_snapshot,
     input_gaps,
@@ -34,6 +36,7 @@ from cbresearch.gui.library_service import (
     snapshot_rows,
     term_rows,
     uses_discrete_dividends,
+    uses_rate_curve,
     verify_map,
 )
 from cbresearch.gui.param_sets import (
@@ -163,11 +166,12 @@ class ArbApp(PricerApp):
         vol.bind("<<ComboboxSelected>>", lambda _e: self._fill_market())
         divs = self._combo(data, 7, "dividend_mode", "Dividends", list(DIVIDEND_MODES))
         divs.bind("<<ComboboxSelected>>", lambda _e: self._fill_market())
+        self._combo(data, 8, "rate_mode", "Rates", list(RATE_MODES))
         self.download_btn = ttk.Button(
             data, text="Download today (Yahoo + FRED)", command=self._on_download
         )
-        self.download_btn.grid(row=8, column=0, columnspan=3, sticky="ew", pady=(4, 0))
-        self.snap_tree = self._info_tree(data, 9, 5)
+        self.download_btn.grid(row=9, column=0, columnspan=3, sticky="ew", pady=(4, 0))
+        self.snap_tree = self._info_tree(data, 10, 5)
 
         market = ttk.LabelFrame(top, text="Market (snapshot or by hand)", padding=8)
         market.grid(row=0, column=2, sticky="nsew", padx=6)
@@ -311,6 +315,11 @@ class ArbApp(PricerApp):
             # cash dividends on top of the form's yield (set to 0 from the snapshot)
             schedule = discrete_dividends(self.snapshot, self.terms, day)
             market = replace(market, dividends=schedule)
+        if self.snapshot is not None and uses_rate_curve(
+            self.snapshot, self.vars["rate_mode"].get()
+        ):
+            # the snapshot's risk-free curve, shifted to the form's rate at maturity
+            market = curve_market(market, self.snapshot, bond.maturity, day)
         self.market_price = self._read(MARKET_PRICE, optional=True)
         return bond, market, self._model_spec()
 
@@ -364,6 +373,7 @@ class ArbApp(PricerApp):
             conversion_mode=self.vars["conversion_mode"].get(),
             vol_choice=self.vars["vol_choice"].get(),
             dividend_mode=self.vars["dividend_mode"].get(),
+            rate_mode=self.vars["rate_mode"].get(),
             snapshot=None if snapshot == NO_SNAPSHOT else snapshot,
             note=self.vars["note"].get().strip(),
         )
@@ -428,6 +438,8 @@ class ArbApp(PricerApp):
             self.vars["vol_choice"].set(params.vol_choice)
         if params.dividend_mode in DIVIDEND_MODES:
             self.vars["dividend_mode"].set(params.dividend_mode)
+        if params.rate_mode in RATE_MODES:
+            self.vars["rate_mode"].set(params.rate_mode)
         self.vars["note"].set(params.note)
         self._apply_model(params.model)
         self._refresh_verify()

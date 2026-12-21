@@ -133,6 +133,7 @@ class HedgeResult:
     exit_reason: IntArray
     exit_time: FloatArray
     rate: float
+    """Risk-free zero rate to the last time (discounts the final P&L)."""
     purchase_price: float
     model_price: float
     hedge_ratio: FloatArray = field(repr=False)
@@ -199,7 +200,8 @@ def delta_hedge(
     if np.any(paths.default_index >= 0) and default is None:
         raise ValidationError("paths with defaults need the default scenario")
 
-    r, q, b = market.rate, market.dividend_yield, market.borrow_cost
+    q, b = market.dividend_yield, market.borrow_cost
+    rates = market.forward_rates(paths.times)  # funding at the forward rate of each step
     kappa, face, T = bond.conversion_ratio, bond.face, bond.maturity
     tol = 1e-6 * face
     n_paths, n_times = paths.spots.shape
@@ -234,7 +236,7 @@ def delta_hedge(
         at_maturity = t1 >= T - _TIME_TOL
 
         # carry over the step
-        rate = r + fs * (cash < 0.0)
+        rate = rates[k - 1] + fs * (cash < 0.0)
         interest = cash * np.expm1(rate * dt)
         paid = sum(market.dividends.within(t0, t1).amounts)  # discrete, owed by the short
         dividends = np.where(open_, -held * (q * s0 * dt + paid), 0.0)
@@ -344,7 +346,7 @@ def delta_hedge(
         components=comp,
         exit_reason=reason,
         exit_time=exit_time,
-        rate=r,
+        rate=market.risk_free_curve.zero_rate(float(t[-1])),
         purchase_price=p0,
         model_price=model_price,
         hedge_ratio=held_hist,

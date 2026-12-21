@@ -107,11 +107,33 @@ class HazardModel:
             raise ValidationError("cannot imply a hazard rate from a spread with R = 1")
         return market.credit_spread / (1.0 - self.recovery)
 
+    def base_hazards(self, market: MarketData, times: FloatArray) -> FloatArray:
+        """``p0`` over each interval of ``times``.
+
+        The given hazard, or the forward credit spread over ``1 − R`` (constant
+        without a credit curve).
+        """
+        if self.hazard is not None or market.credit_curve is None:
+            return np.full(len(times) - 1, self.base_hazard(market))
+        spreads = market.forward_spreads(times)
+        if np.any(spreads < 0.0):
+            raise ValidationError("a negative forward credit spread implies a negative hazard")
+        if self.recovery >= 1.0:
+            if np.any(spreads > 0.0):
+                raise ValidationError("cannot imply a hazard rate from a spread with R = 1")
+            return np.zeros(len(times) - 1)
+        out: FloatArray = spreads / (1.0 - self.recovery)
+        return out
+
     def hazard_rate(
-        self, spots: FloatArray, bond: ConvertibleBond, market: MarketData
+        self,
+        spots: FloatArray,
+        bond: ConvertibleBond,
+        market: MarketData,
+        base: float | None = None,
     ) -> FloatArray:
-        """``p(S)`` at the given share prices."""
-        p0 = self.base_hazard(market)
+        """``p(S)`` at the given share prices (``base`` overrides ``p0``)."""
+        p0 = self.base_hazard(market) if base is None else base
         if self.alpha == 0.0:
             return np.full(np.shape(spots), p0)
         s_ref = self.reference_spot if self.reference_spot is not None else bond.conversion_price

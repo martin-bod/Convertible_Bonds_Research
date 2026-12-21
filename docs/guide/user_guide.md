@@ -63,7 +63,12 @@ Both share the same pricing back end, so a price in one is reproducible in the o
      `data/market/`);
    - pick the **volatility**: calibrated surface at the conversion price and the bond's
      horizon (recommended, default), implied at the conversion price or at the money on
-     the longest expiry, or 1-year historical.
+     the longest expiry, or 1-year historical;
+   - pick the **rates**: *Flat* (one rate, the zero rate at maturity: the previous
+     behaviour, default) or *Risk-free curve* (the snapshot's Treasury or ECB curve,
+     rolled to the valuation date and shifted so that its zero rate at maturity is the
+     rate of column 3; the pricers then use the forward rate of each time step). The
+     credit spread stays flat. Saved in parameter sets. Theory note 15.
 4. **Market** (column 3): the fields filled by the snapshot stay editable. The **borrow
    cost b** is filled with the estimate from put-call parity when the snapshot has puts
    (snapshots downloaded since the calibration release), and stays yellow until checked;
@@ -102,7 +107,7 @@ the hedger follows `dS/S = (r − q − b) dt + σ dW`; in the hedge model it al
 |---|---|---|---|---|
 | **Spot S** | Conversion value κS | Yahoo (last close) | Same, or a hand-set price | snapshot, set |
 | **Volatility σ** | Value of the conversion option. The dominant input. | **Calibrated surface** (calls and puts, up to 6 expiries before the bond maturity, American implied vols) read at the **conversion price** and the bond's **horizon** (first put, else maturity; flat beyond the last expiry). Yahoo has no options on European stocks: historical vol is then used | Historical vol (often too low for a CB), implied vol of comparable issuers, or the **vol implied by the CB price** | snapshot, set |
-| **Risk-free rate r** | Discounting and share drift | USD: Treasury yields from Yahoo (13 weeks, 5 years, 10 years); EUR: ECB AAA euro-area spot curve; interpolated at maturity | Same | snapshot, set |
+| **Risk-free rate r** | Discounting and share drift | USD: Treasury yields from Yahoo (13 weeks, 5 years, 10 years); EUR: ECB AAA euro-area spot curve; interpolated at maturity. With *Rates = Risk-free curve*, the whole curve is used, shifted so that its maturity zero rate is the value typed here | Same | snapshot, set |
 | **Dividend yield q** | Drift r − q − b | Trailing 12-month dividends / spot, then adjusted for the dividend protection (§ 8) | Same, corrected for announcements | snapshot, set |
 | **Credit spread r_c** | Bond floor, TF cash component, hazard rate p0 = r_c / (1 − R) | ICE BofA OAS of the rating bucket (FRED) | Issuer's straight bonds (TRACE), CDS, rating plus an adjustment, or the **spread implied by the CB price** | snapshot, set |
 | **Borrow cost b** | Drift r − q − b, like an extra dividend. Does not affect the bond floor. | **Put-call parity** of the longest expiry with puts: `b = max(y − q, 0)` (§ 4.1) | Prime broker or Interactive Brokers: often 2–20%, **decisive** | snapshot (estimate), set |
@@ -312,7 +317,8 @@ See [`library/README.md`](../../library/README.md). In short:
 | Limit | Effect | Planned |
 |---|---|---|
 | Triggers applied instantaneously (except in Monte Carlo) | The lattices and PDEs ignore the 20-of-30-day counts and the quarterly look-back; the Monte Carlo model counts them, with a regression bias of about 0.1–0.2 per 100 | Parity condition of the contingent conversion |
-| Flat vol in the pricers, flat rate and credit curves | The surface is read at one point (conversion price, horizon); no local or stochastic vol | Local vol in the PDE; rate and credit curves |
+| Flat vol in the pricers | The surface is read at one point (conversion price, horizon); no local or stochastic vol | Local vol in the PDE |
+| Deterministic rates; credit curve not filled from data | Risk-free curve from 3 Treasury points (USD) or the ECB curve (EUR); the credit spread stays flat in the GUI (credit curves via the library); no rate–equity correlation | CDS or straight-bond spread curves; short-rate model |
 | Discrete dividends repeated from the last 12 months; protection as "no dividend" | See § 8 | Forecasts from announcements; κ as a state variable |
 | Borrow cost from put-call parity, floored at 0 | Funding basis of the options mixed with b | IB API rate |
 | No automatic market price | Typed in | TRACE |
