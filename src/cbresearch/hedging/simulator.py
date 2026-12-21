@@ -22,6 +22,13 @@ Over each step ``(t_{k−1}, t_k]``:
 
 After the position is closed the cash keeps accruing until the horizon.
 
+Implied volatility shock
+------------------------
+With ``remark`` (:class:`Remark`) the hedger re-marks the bond at ``remark.time`` on
+a second surface, solved at another implied volatility: from that date the book is
+valued, hedged and exercised on the new surface. The jump of the mark at the shock,
+``V_new(t, S) − V_old(t, S)``, is the **vega** component of the P&L.
+
 P&L attribution
 ---------------
 With the Greeks of the previous date, the change of the hedged book over a step is
@@ -31,7 +38,7 @@ With the Greeks of the previous date, the change of the hedged book over a step 
     ΔΠ = \underbrace{V(t_k, S_{k−1}) − V(t_{k−1}, S_{k−1})}_{θ}
        + \underbrace{½Γ\,ΔS^2}_{γ}
        + \underbrace{(Δ − h_{held})ΔS}_{\text{delta slippage}}
-       + \text{carry} + \text{costs} + \text{residual},
+       + \text{vega} + \text{carry} + \text{costs} + \text{residual},
 
 the residual collecting higher-order terms. The final P&L (at the horizon, in
 currency of that date) is the sum of these components plus the initial edge
@@ -62,6 +69,7 @@ COMPONENTS = (
     "theta",
     "gamma",
     "delta_slippage",
+    "vega",
     "carry",
     "costs",
     "default",
@@ -100,6 +108,22 @@ class HedgeCosts:
     def __post_init__(self) -> None:
         require_non_negative("share_cost_bps", self.share_cost_bps)
         require_non_negative("funding_spread", self.funding_spread)
+
+
+@dataclass(frozen=True, slots=True)
+class Remark:
+    """Re-marking of the bond on another value surface from ``time`` on.
+
+    ``surface`` is normally solved at a shocked implied volatility
+    (``market.bumped(volatility=shock)``); it must describe the same contract.
+    """
+
+    time: float
+    surface: ValueSurface
+
+    def __post_init__(self) -> None:
+        if not self.time > 0.0:
+            raise ValidationError("the re-marking time must be > 0")
 
 
 @dataclass(frozen=True, slots=True)
@@ -180,6 +204,7 @@ def delta_hedge(
     rebalance_every: int = 1,
     hedge_ratio: float = 1.0,
     default: DefaultScenario | None = None,
+    remark: Remark | None = None,
 ) -> HedgeResult:
     """Simulate a long bond, short ``hedge_ratio·Δ`` shares book along ``paths``.
 
@@ -187,7 +212,8 @@ def delta_hedge(
     ``market`` gives the funding rate, dividend yield and borrow cost of the book
     (normally the market the surface was priced in). ``default`` gives the recovery
     and jump of the paths that default; it must be the scenario the paths were
-    simulated with.
+    simulated with. ``remark`` switches the marks to another surface at its date
+    (the step whose end is the first time at or after it).
     """
     require_int_at_least("rebalance_every", rebalance_every, 1)
     c = (costs or HedgeCosts()).share_cost_bps * 1e-4
@@ -197,6 +223,8 @@ def delta_hedge(
         raise ValidationError("the paths go beyond the maturity of the surface")
     if abs(surface.maturity - bond.maturity) > 1e-9:
         raise ValidationError("surface and bond have different maturities")
+    if remark is not None and abs(remark.surface.maturity - surface.maturity) > 1e-9:
+        raise ValidationError("the re-marking surface has a different maturity")
     if np.any(paths.default_index >= 0) and default is None:
         raise ValidationError("paths with defaults need the default scenario")
 
@@ -229,6 +257,8 @@ def delta_hedge(
     pay_times = np.array(bond.coupons.payment_times)
     pay_amounts = np.array(bond.coupons.amounts)
 
+    active = surface
+    remarked = remark is None
     for k in range(1, n_times):
         t0, t1 = float(t[k - 1]), float(t[k])
         dt = t1 - t0
@@ -254,7 +284,7 @@ def delta_hedge(
         if np.any(defaulted) and default is not None:
             s_post = paths.post_default_spot[defaulted]
             payoff = np.full(s_post.shape, default.recovery * face)
-            dterms = surface.exercise_terms(t1)
+            dterms = active.exercise_terms(t1)
             if dterms.can_convert:
                 allowed = s0[defaulted] >= dterms.conversion_trigger
                 payoff = np.where(allowed, np.maximum(payoff, kappa * s_post), payoff)
@@ -270,13 +300,13 @@ def delta_hedge(
             exit_time[defaulted] = t1
 
         # mark to the model and attribute
-        pt = surface.at(t1, s1)
+        pt = active.at(t1, s1)
         if at_maturity:
             # exact contractual payoff (the last PDE row is cell-averaged near the strike)
             v = np.maximum(kappa * s1 + bond.cash_on_maturity_conversion, bond.terminal_cash)
             v_fixed = np.maximum(kappa * s0 + bond.cash_on_maturity_conversion, bond.terminal_cash)
         else:
-            v, v_fixed = pt.value, surface.at(t1, s0).value
+            v, v_fixed = pt.value, active.at(t1, s0).value
         ds = s1 - s0
         theta = v_fixed - v_prev
         gamma = 0.5 * g_prev * ds**2
@@ -290,8 +320,17 @@ def delta_hedge(
         ):
             comp[name] += np.where(open_, val, 0.0)
 
+        # implied vol shock: re-mark on the new surface
+        if not remarked and remark is not None and t1 >= remark.time - _TIME_TOL:
+            remarked = True
+            active = remark.surface
+            if not at_maturity:
+                pt = active.at(t1, s1)
+                comp["vega"] += np.where(open_, pt.value - v, 0.0)
+                v = pt.value
+
         # exercise or maturity
-        terms = surface.exercise_terms(t1)
+        terms = active.exercise_terms(t1)
         conv = kappa * s1 + terms.conversion_cash
         converts = np.zeros(n_paths, dtype=bool)
         exits = np.zeros(n_paths, dtype=bool)

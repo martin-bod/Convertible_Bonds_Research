@@ -6,6 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- Hedging scenarios. *Hedging* tab: **share drift** (real-world expected return, blank
+  for the risk-neutral `r − q − b`), **implied vol shock** (vol points) at a **shock
+  date** (blank: mid-horizon) and **realised vol after** the shock. On the shock date
+  the bond is re-marked on a second value surface solved at the shocked volatility,
+  and from then on it is hedged and exercised on that surface; the jump of the mark is
+  a new **vega** component of the P&L attribution (the components still add up to the
+  P&L exactly). Library: `simulate_paths` takes a realised volatility per step
+  (`volatility` array), `delta_hedge(..., remark=Remark(time, surface))`,
+  `HedgeInputs.vol_shock`, `shock_time`, `realised_vol_after`.
 - `scripts/refresh_snapshots.py`: downloads today's snapshot of every bond of the library
   (or the ones named) and prints the option count, the expiries kept in the surface, the
   borrow cost and the credit spread source. The five snapshots of 2026-12-21 are the

@@ -14,6 +14,8 @@ each step, :func:`risk_neutral_drifts`). Each step is exact for the diffusion (l
 default probability over a step is ``1 − exp(−p(S_{k−1})Δt)``, with default dated at
 the end of the step.
 
+The realised volatility ``σ`` may change from step to step (a volatility regime).
+
 Discrete cash dividends (``dividends``) drop the share by their amount at the end of
 the step that contains their ex-date (floored just above 0); ``drift`` then excludes
 them. :func:`hedge_times` can put every ex-date on the grid.
@@ -148,7 +150,7 @@ def simulate_paths(
     spot: float,
     times: FloatArray,
     *,
-    volatility: float,
+    volatility: float | FloatArray,
     drift: float | FloatArray,
     n_paths: int,
     seed: int | None = None,
@@ -159,12 +161,11 @@ def simulate_paths(
     """Simulate ``n_paths`` share price paths on ``times`` (see the module docstring).
 
     ``volatility`` is the *realised* volatility of the scenario, which need not equal
-    the implied volatility used to price and hedge. ``drift`` is a number or one value
-    per step (:func:`risk_neutral_drifts`). With ``antithetic`` the normal
-    draws come in ``±Z`` pairs (``n_paths`` must then be even).
+    the implied volatility used to price and hedge; like ``drift`` it is a number or
+    one value per step (a volatility regime change, :func:`risk_neutral_drifts`). With
+    ``antithetic`` the normal draws come in ``±Z`` pairs (``n_paths`` must then be even).
     """
     require_positive("spot", spot)
-    require_positive("volatility", volatility)
     require_int_at_least("n_paths", n_paths, 1)
     t = np.asarray(times, dtype=np.float64)
     if len(t) < 2 or abs(t[0]) > 1e-12 or np.any(np.diff(t) <= 0.0):
@@ -182,6 +183,9 @@ def simulate_paths(
 
     dt = np.diff(t)
     drifts = np.broadcast_to(np.asarray(drift, dtype=np.float64), (n_steps,))
+    vols = np.broadcast_to(np.asarray(volatility, dtype=np.float64), (n_steps,))
+    if not np.all(vols > 0.0):
+        raise ValidationError("volatility must be > 0")
     spots = np.empty((n_paths, n_steps + 1))
     spots[:, 0] = spot
     default_index = np.full(n_paths, -1, dtype=np.int64)
@@ -192,9 +196,8 @@ def simulate_paths(
         p = default.intensity(s) if default is not None else np.zeros(n_paths)
         eta = default.eta if default is not None else 0.0
         mu = drifts[k] + p * eta
-        spots[:, k + 1] = s * np.exp(
-            (mu - 0.5 * volatility**2) * dt[k] + volatility * math.sqrt(dt[k]) * z[:, k]
-        )
+        vol = vols[k]
+        spots[:, k + 1] = s * np.exp((mu - 0.5 * vol**2) * dt[k] + vol * math.sqrt(dt[k]) * z[:, k])
         if dividends is not None:
             paid = sum(dividends.within(float(t[k]), float(t[k + 1])).amounts)
             if paid > 0.0:

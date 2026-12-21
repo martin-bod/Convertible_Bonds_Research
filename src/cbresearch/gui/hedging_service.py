@@ -7,6 +7,12 @@ realised volatility, runs the long bond / short Δ shares book
 distribution, its attribution, the exits, the break-even volatility and the paths
 of the book value.
 
+Scenarios: a real-world share ``drift`` (a view on the share instead of the
+hedger's risk-neutral drift) and an implied volatility shock of ``vol_shock`` at
+``shock_time``: the bond is then re-marked on a second surface solved at the
+shocked volatility (vega P&L), and the realised volatility may switch to
+``realised_vol_after``.
+
 The value surface comes from the hedge-model PDE for the *Hedge model PDE* and
 *Monte Carlo* models (same default assumptions), and from the TF PDE for every
 other model.
@@ -25,6 +31,7 @@ from cbresearch.hedging import (
     COMPONENTS,
     DefaultScenario,
     HedgeCosts,
+    Remark,
     ValueSurface,
     breakeven,
     delta_hedge,
@@ -50,6 +57,7 @@ COMPONENT_LABELS = {
     "theta": "Theta (time decay)",
     "gamma": "Gamma (½ΓΔS²)",
     "delta_slippage": "Delta slippage (rebalancing)",
+    "vega": "Vega (implied vol shock)",
     "carry": "Carry (funding, dividends, borrow, coupons)",
     "costs": "Trading costs",
     "default": "Default",
@@ -85,6 +93,13 @@ class HedgeInputs:
         Dirty price paid for the bond (``None``: the model price).
     drift
         Expected return of the share (``None``: the hedger's risk-neutral ``r − q − b``).
+    vol_shock
+        Change of the implied (pricing) volatility at ``shock_time``, e.g. ``0.05`` for
+        +5 points (0: no shock).
+    shock_time
+        Date of the shock in years (``None``: half the horizon).
+    realised_vol_after
+        Realised volatility after ``shock_time`` (``None``: ``realised_vol`` throughout).
     """
 
     realised_vol: float
@@ -98,6 +113,9 @@ class HedgeInputs:
     seed: int = 1
     purchase_price: float | None = None
     drift: float | None = None
+    vol_shock: float = 0.0
+    shock_time: float | None = None
+    realised_vol_after: float | None = None
 
     def __post_init__(self) -> None:
         if not self.realised_vol > 0.0:
@@ -109,6 +127,15 @@ class HedgeInputs:
         require_int_at_least("n_paths", self.n_paths, 2)
         require_non_negative("cost_bps", self.cost_bps)
         require_non_negative("funding_spread", self.funding_spread)
+        if self.shock_time is not None and not self.shock_time > 0.0:
+            raise ValidationError("the shock date must be > 0")
+        if self.realised_vol_after is not None and not self.realised_vol_after > 0.0:
+            raise ValidationError("realised volatility after the shock must be > 0")
+
+    @property
+    def has_scenario_shock(self) -> bool:
+        """Whether an implied vol shock or a realised vol change is simulated."""
+        return self.vol_shock != 0.0 or self.realised_vol_after is not None
 
 
 @dataclass(frozen=True, slots=True)
@@ -147,7 +174,22 @@ def simulate_hedge(
     horizon = min(inputs.horizon, bond.maturity)
     steps, every = REBALANCING[inputs.rebalancing]
     ex_dates = market.dividends.within(0.0, horizon).times
-    times = hedge_times(horizon, steps, ex_dates)
+    shock_t = 0.5 * horizon if inputs.shock_time is None else inputs.shock_time
+    shocked = inputs.has_scenario_shock and shock_t < horizon
+    times = hedge_times(horizon, steps, (*ex_dates, shock_t) if shocked else ex_dates)
+
+    remark = None
+    shocked_vol = market.volatility + inputs.vol_shock
+    if shocked and inputs.vol_shock != 0.0:
+        if not shocked_vol > 0.0:
+            raise ValidationError("the shocked implied volatility must be > 0")
+        remark = Remark(
+            shock_t,
+            ValueSurface.from_pde(bond, market.bumped(volatility=inputs.vol_shock), pricer),
+        )
+    vol: float | FloatArray = inputs.realised_vol
+    if shocked and inputs.realised_vol_after is not None:
+        vol = np.where(times[:-1] >= shock_t - 1e-10, inputs.realised_vol_after, vol)
 
     default = None
     if inputs.with_default:
@@ -161,7 +203,7 @@ def simulate_hedge(
     paths = simulate_paths(
         market.spot,
         times,
-        volatility=inputs.realised_vol,
+        volatility=vol,
         drift=risk_neutral_drifts(market, times) if inputs.drift is None else drift,
         n_paths=n_paths,
         seed=inputs.seed,
@@ -178,6 +220,7 @@ def simulate_hedge(
         rebalance_every=every,
         hedge_ratio=inputs.hedge_ratio,
         default=default,
+        remark=remark,
     )
     s = result.summary(discounted=True)
     be = breakeven(surface, market)
@@ -186,6 +229,26 @@ def simulate_hedge(
     book = result.mtm * disc
     bands = np.vstack((np.quantile(book, [0.05, 0.5, 0.95], axis=0), book.mean(axis=0)))
     sharpe = s.mean / s.std if s.std > 0.0 else float("nan")
+    scenario: list[tuple[str, str]] = []
+    if shocked:
+        scenario.append(("Shock date", f"{shock_t:.2f} y"))
+        if remark is not None:
+            scenario.append(
+                (
+                    "Implied vol shock",
+                    f"{inputs.vol_shock * 100:+.2f} pts "
+                    f"({market.volatility:.2%} → {shocked_vol:.2%})",
+                )
+            )
+        if inputs.realised_vol_after is not None:
+            scenario.append(
+                (
+                    "Realised vol before / after",
+                    f"{inputs.realised_vol:.2%} / {inputs.realised_vol_after:.2%}",
+                )
+            )
+    elif inputs.has_scenario_shock:
+        scenario.append(("Shock", f"none: date {shock_t:.2f} y not before the horizon"))
     rows: list[tuple[str, list[tuple[str, str]]]] = [
         (
             "Set-up",
@@ -204,6 +267,10 @@ def simulate_hedge(
                 ("Horizon", f"{horizon:.2f} y, {inputs.rebalancing.lower()} rebalancing"),
                 ("Paths", f"{n_paths}" + (", with defaults" if default is not None else "")),
             ],
+        ),
+        (
+            "Volatility scenario",
+            scenario,
         ),
         (
             "P&L at the horizon (discounted to today)",
@@ -236,7 +303,7 @@ def simulate_hedge(
         ),
     ]
     return HedgeReport(
-        rows=rows,
+        rows=[(title, items) for title, items in rows if items],
         final_pnl=result.discounted_pnl,
         times=result.times,
         mtm_bands=bands,

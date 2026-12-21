@@ -246,13 +246,18 @@ ou mois, sur l'horizon choisi (plafonné à l'échéance) :
 | Funding spread | Payé au-dessus de r sur le financement de l'obligation | 0 |
 | Purchase price | Prix payé, coupon couru inclus | CB Pricer Arb : prix de marché + couru s'il est saisi ; sinon le prix du modèle |
 | Simulate defaults | Défauts de Poisson du hedge model (PDE hedge model et Monte Carlo seulement) | non |
+| Share drift | Rendement espéré de l'action, une vue sur elle (% par an) | vide : risque-neutre r − q − b |
+| Implied vol shock | Variation de la vol implicite à la date du choc, en points de vol (−5 : 5 points de moins) | 0 |
+| Shock date | Date du choc, en années | vide : la moitié de l'horizon |
+| Realised vol after | Vol réalisée de l'action après la date du choc | vide : inchangée |
 
 La surface de valeur (prix, Δ, Γ au fil du temps) vient d'une seule résolution de PDE : le
 PDE du hedge model pour les modèles *Hedge model PDE* et *Monte Carlo*, le PDE TF sinon.
 L'onglet affiche le P&L moyen et la vol de point mort ; la **fenêtre de résultats** montre
 la valeur du book dans le temps (médiane et bande 5–95 %, actualisées), l'histogramme du
-P&L final et le tableau complet : distribution du P&L, attribution (avantage initial,
-theta, gamma, glissement de rééquilibrage, portage, coûts, défaut, résidu), sorties
+P&L final et le tableau complet : distribution du P&L, scénario de vol s'il y en a un,
+attribution (avantage initial, theta, gamma, glissement de rééquilibrage, vega, portage,
+coûts, défaut, résidu), sorties
 (détenue, conversion, call, put, défaut), vol et mouvement quotidien de point mort.
 
 Lecture :
@@ -260,7 +265,20 @@ Lecture :
   spread de crédit, aucun défaut n'est simulé : le spread est gagné en portage (vol de
   point mort sous la vol de pricing) ;
 - un achat sous la valeur du modèle apparaît en *initial edge* ;
-- vol réalisée au-dessus de la vol de point mort : le gamma bat theta + portage.
+- vol réalisée au-dessus de la vol de point mort : le gamma bat theta + portage ;
+- choc de vol implicite : à la date du choc, l'obligation est réévaluée sur une seconde
+  surface résolue à la vol choquée (une résolution de PDE de plus), puis couverte avec son
+  Δ ; le saut de la valorisation est la ligne *vega*. Avec *Realised vol after* égale à la
+  vol choquée, le P&L moyen vaut à peu près cette ligne vega ; laissée vide, une
+  réévaluation que l'action ne justifie pas se reperd en theta et gamma ;
+- tendance de l'action : la couverture en delta en retire l'effet de premier ordre, le P&L
+  moyen bouge à peine ; la tendance change où finit l'action (bande de valeur du book,
+  sorties : une action qui monte convertit ou est rappelée plus tôt).
+
+Exemple (obligation *CALLABLE*, vol de pricing 25 %, sans crédit, 1 an, quotidien, 2000
+chemins) : base −0,00 ; +5 points de vol à mi-horizon avec une vol réalisée restée à 25 % :
+vega +2,10, P&L moyen +1,47 ; vol réalisée passée à 30 % : +2,05 ; −5 points : vega −2,03,
+P&L moyen −1,40 ; tendance +15 % : −0,00.
 
 Théorie : `docs/theory/10_delta_hedging.md` ; bibliothèque et notebook : `cbresearch.hedging`,
 notebook 12.
@@ -324,7 +342,7 @@ Voir [`library/README.md`](../../library/README.md) (en anglais). En résumé :
 | Coût d'emprunt par la parité put-call, plancher à 0 | Le financement des options se mélange à b | Taux IB via l'API |
 | Pas de prix de marché automatique | Saisie manuelle | TRACE |
 | Clauses événementielles (cleanup call, put sur changement de contrôle) | Non valorisées ; make-whole sur call valorisé, OPA en scénario (`cbresearch.pricing.events`) | Intensité d'OPA |
-| Onglet Hedging : tendance risque-neutre de l'action, vol non stochastique | Le P&L teste la vol réalisée, pas une vue sur l'action | Tendance réelle, scénarios de vol |
+| Onglet Hedging : un seul choc de vol déterministe, taux et spread constants | Pas de vol implicite stochastique, ni couverture vega ou crédit | Vol stochastique (Heston) ; scénarios de spread |
 
 ---
 

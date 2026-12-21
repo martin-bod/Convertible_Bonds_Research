@@ -253,13 +253,17 @@ horizon (capped at maturity):
 | Funding spread | Paid over r on the bond financing | 0 |
 | Purchase price | Dirty price paid | CB Pricer Arb: market price + accrued if typed; else the model price |
 | Simulate defaults | Poisson defaults of the hedge model (hedge-model PDE and Monte Carlo only) | off |
+| Share drift | Expected return of the share, a view on it (% per year) | blank: risk-neutral r − q − b |
+| Implied vol shock | Change of the implied vol at the shock date, in vol points (−5: 5 points lower) | 0 |
+| Shock date | When the shock happens, in years | blank: half the horizon |
+| Realised vol after | Realised vol of the share after the shock date | blank: unchanged |
 
 The value surface (price, Δ, Γ over time) comes from one PDE solve: the hedge-model PDE for
 the *Hedge model PDE* and *Monte Carlo* models, the TF PDE otherwise. The tab shows the mean
 P&L and the break-even volatility; the **results window** shows the book value over time
 (median and 5–95% band, discounted), the histogram of the final P&L and the full table:
-P&L distribution, attribution (initial edge, theta, gamma, rebalancing slippage, carry,
-costs, default, residual), exits (held, conversion, call, put, default) and the break-even
+P&L distribution, the volatility scenario if any, attribution (initial edge, theta, gamma,
+rebalancing slippage, vega, carry, costs, default, residual), exits (held, conversion, call, put, default) and the break-even
 volatility and daily move.
 
 How to read it:
@@ -267,7 +271,20 @@ How to read it:
   credit spread, no default is simulated, so the spread is earned as carry (break-even vol
   below the pricing vol);
 - a purchase below the model value shows as *initial edge*;
-- realised vol above the break-even vol: gamma beats theta + carry.
+- realised vol above the break-even vol: gamma beats theta + carry;
+- implied vol shock: on the shock date the bond is re-marked on a second surface solved at
+  the shocked vol (one more PDE solve) and hedged with its Delta from then on; the jump of
+  the mark is the *vega* line. With *Realised vol after* equal to the shocked vol, the
+  mean P&L is about that vega line; leave it blank to see a re-marking that the share
+  does not justify bleed back through theta and gamma;
+- share drift: the delta hedge removes the first-order effect, so the mean P&L barely
+  moves; the drift changes where the share ends (book value band, exits: a rising share
+  converts or is called sooner).
+
+Example (*CALLABLE* bond, pricing vol 25%, no credit, 1 year, daily, 2000 paths): base
+−0.00; +5 vol points at mid-horizon with the realised vol staying at 25%: vega +2.10,
+mean P&L +1.47; with the realised vol rising to 30%: +2.05; −5 points: vega −2.03, mean
+−1.40; drift +15%: −0.00.
 
 Theory: `docs/theory/10_delta_hedging.md`; library and notebook: `cbresearch.hedging`,
 notebook 12.
@@ -330,7 +347,7 @@ See [`library/README.md`](../../library/README.md). In short:
 | Borrow cost from put-call parity, floored at 0 | Funding basis of the options mixed with b | IB API rate |
 | No automatic market price | Typed in | TRACE |
 | Event-driven clauses (cleanup call, fundamental-change put) | Not priced; make-whole on call priced, takeover as a scenario (`cbresearch.pricing.events`) | Takeover intensity |
-| Hedging tab: risk-neutral share drift, no stochastic vol | The P&L tests the realised vol, not a view on the share | Real-world drift, vol scenarios |
+| Hedging tab: one deterministic vol shock, constant rates and spread | No stochastic implied vol, no vega or credit hedge | Stochastic vol (Heston); spread scenarios |
 
 ---
 

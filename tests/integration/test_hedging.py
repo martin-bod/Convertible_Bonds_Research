@@ -12,6 +12,7 @@ from cbresearch.hedging import (
     DefaultScenario,
     ExitReason,
     HedgeCosts,
+    Remark,
     SpotPaths,
     ValueSurface,
     breakeven,
@@ -186,6 +187,57 @@ def test_cheap_purchase_adds_the_edge(surface: ValueSurface) -> None:
     cheap = delta_hedge(surface, BOND, MARKET, paths, purchase_price=fair.model_price - 2.0)
     growth = math.exp(MARKET.rate * BOND.maturity)
     np.testing.assert_allclose(cheap.final_pnl - fair.final_pnl, 2.0 * growth, rtol=1e-9)
+
+
+# ------------------------------------------------------------------ vol scenarios
+
+
+def test_realised_vol_regime_change() -> None:
+    times = hedge_times(1.0, 252)
+    vols = np.where(times[:-1] < 0.5, 0.15, 0.45)
+    p = simulate_paths(100.0, times, volatility=vols, drift=0.0, n_paths=4000, seed=3)
+    r = np.diff(np.log(p.spots), axis=1)
+    early, late = r[:, times[1:] <= 0.5], r[:, times[1:] > 0.5]
+    assert np.std(early) * math.sqrt(252) == pytest.approx(0.15, rel=0.02)
+    assert np.std(late) * math.sqrt(252) == pytest.approx(0.45, rel=0.02)
+    with pytest.raises(ValidationError):
+        simulate_paths(100.0, times, volatility=vols * 0.0, drift=0.0, n_paths=2)
+
+
+def test_implied_vol_shock_books_vega_and_keeps_the_sum_exact(surface: ValueSurface) -> None:
+    shocked = MARKET.bumped(volatility=0.05)
+    remark = Remark(0.5, ValueSurface.from_pde(BOND, shocked, PDE))
+    times = hedge_times(BOND.maturity, 52, (0.5,))
+    vols = np.where(times[:-1] < 0.5, MARKET.volatility, shocked.volatility)
+    paths = simulate_paths(
+        MARKET.spot,
+        times,
+        volatility=vols,
+        drift=risk_neutral_drift(MARKET),
+        n_paths=2000,
+        seed=11,
+    )
+    res = delta_hedge(surface, BOND, MARKET, paths, remark=remark)
+    total = sum(res.components[k] for k in COMPONENTS)
+    np.testing.assert_allclose(total, res.final_pnl, atol=1e-9)
+
+    # the vega jump is the difference of the two surfaces at the shock
+    k = int(np.searchsorted(times, 0.5))
+    s_shock = paths.spots[:, k]
+    jump = remark.surface.at(0.5, s_shock).value - surface.at(0.5, s_shock).value
+    np.testing.assert_allclose(res.components["vega"], jump, atol=1e-12)
+    assert np.all(jump >= -1e-9)
+    assert np.mean(jump) > 0.1
+
+    # realised vol = implied vol on both sides: the P&L is the vega jump, carried at r
+    s = res.summary()
+    grown = float(np.mean(jump)) * math.exp(MARKET.rate * (BOND.maturity - 0.5))
+    assert abs(s.mean - grown) < 4.0 * s.stderr + 0.02
+
+    without = delta_hedge(surface, BOND, MARKET, paths)
+    np.testing.assert_allclose(without.components["vega"], 0.0)
+    with pytest.raises(ValidationError):
+        Remark(0.0, surface)
 
 
 def test_hazard_model_consistent_scenario() -> None:

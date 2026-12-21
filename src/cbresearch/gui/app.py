@@ -108,6 +108,12 @@ HEDGE_FIELDS_RIGHT = (
     Field("hedge_funding", "Funding spread", "%", percent=True),
     Field("hedge_price", "Purchase price", "dirty, blank: auto"),
 )
+HEDGE_FIELDS_SCENARIO = (
+    Field("hedge_drift", "Share drift", "%/y, blank: risk-neutral", percent=True),
+    Field("hedge_shock", "Implied vol shock", "vol pts", percent=True),
+    Field("hedge_shock_t", "Shock date", "years, blank: mid"),
+    Field("hedge_vol_after", "Realised vol after", "%, blank: same", percent=True),
+)
 HAZARD_FIELDS = (
     Field("eta", "Share jump on default η", "0–1"),
     Field("recovery", "Recovery R", "%", percent=True),
@@ -365,14 +371,16 @@ class PricerApp:
         table open in a results window (:meth:`_hedge_window`).
         """
         tab = ttk.Frame(self.tabs, padding=6)
-        tab.columnconfigure(3, weight=1)
-        for side, fields in enumerate((HEDGE_FIELDS_LEFT, HEDGE_FIELDS_RIGHT)):
+        tab.columnconfigure(4, weight=1)
+        for side, fields in enumerate(
+            (HEDGE_FIELDS_LEFT, HEDGE_FIELDS_RIGHT, HEDGE_FIELDS_SCENARIO)
+        ):
             col = ttk.Frame(tab)
             col.grid(row=0, column=side, sticky="nw", padx=(0, 12))
             for i, f in enumerate(fields):
                 self._entry(col, i, f)
         side_col = ttk.Frame(tab)
-        side_col.grid(row=0, column=2, sticky="nw")
+        side_col.grid(row=0, column=3, sticky="nw")
         self._combo(side_col, 0, "hedge_rebalancing", "Rebalancing", list(REBALANCING))
         self._check(side_col, 1, "hedge_default", "Simulate defaults\n(hedge model, MC)", None)
         self.hedge_btn = ttk.Button(
@@ -386,6 +394,7 @@ class PricerApp:
             ("hedge_cost", "0"),
             ("hedge_ratio", "100"),
             ("hedge_funding", "0"),
+            ("hedge_shock", "0"),
         ):
             self.vars[key].set(val)
         self.hedge_info = ttk.Label(
@@ -395,7 +404,7 @@ class PricerApp:
             wraplength=640,
             justify="left",
         )
-        self.hedge_info.grid(row=1, column=0, columnspan=4, sticky="w", pady=(6, 0))
+        self.hedge_info.grid(row=1, column=0, columnspan=5, sticky="w", pady=(6, 0))
         self.hedge_win: tk.Toplevel | None = None
         self.hedge_fig: Figure
         self.hedge_canvas: FigureCanvasTkAgg
@@ -627,7 +636,7 @@ class PricerApp:
         return None
 
     def _hedge_inputs(self) -> HedgeInputs:
-        f = {x.key: x for x in (*HEDGE_FIELDS_LEFT, *HEDGE_FIELDS_RIGHT)}
+        f = {x.key: x for x in (*HEDGE_FIELDS_LEFT, *HEDGE_FIELDS_RIGHT, *HEDGE_FIELDS_SCENARIO)}
         price = self._read(f["hedge_price"], optional=True)
         return HedgeInputs(
             realised_vol=self._num(f["hedge_vol"]),
@@ -640,6 +649,10 @@ class PricerApp:
             with_default=self.flags["hedge_default"].get(),
             seed=self._int("hedge_seed", "Seed"),
             purchase_price=price if price is not None else self._hedge_purchase_price(),
+            drift=self._read(f["hedge_drift"], optional=True),
+            vol_shock=self._read(f["hedge_shock"], optional=True) or 0.0,
+            shock_time=self._read(f["hedge_shock_t"], optional=True),
+            realised_vol_after=self._read(f["hedge_vol_after"], optional=True),
         )
 
     def _on_hedge(self) -> None:

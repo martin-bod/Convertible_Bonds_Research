@@ -60,6 +60,42 @@ def test_defaults_with_the_hedge_model() -> None:
         simulate_hedge(ex.CALLABLE, ex.MARKET, SPEC, HedgeInputs(0.25, with_default=True))
 
 
+def test_real_world_drift_is_reported_and_moves_the_paths() -> None:
+    market = ex.MARKET_NO_CREDIT
+    base = simulate_hedge(ex.CALLABLE, market, SPEC, HedgeInputs(0.25, n_paths=200))
+    bull = simulate_hedge(ex.CALLABLE, market, SPEC, HedgeInputs(0.25, n_paths=200, drift=0.15))
+    assert _rows(bull, "Set-up")["Share drift"] == "+15.00%"
+    assert "risk-neutral" in _rows(base, "Set-up")["Share drift"]
+    assert bull.mtm_bands[1, -1] != pytest.approx(base.mtm_bands[1, -1])
+    assert "Volatility scenario" not in dict(base.rows)
+
+
+def test_implied_vol_shock_shows_as_vega() -> None:
+    market = ex.MARKET_NO_CREDIT
+    up = simulate_hedge(
+        ex.CALLABLE,
+        market,
+        SPEC,
+        HedgeInputs(market.volatility, n_paths=400, vol_shock=0.05, realised_vol_after=0.30),
+    )
+    scen = _rows(up, "Volatility scenario")
+    assert scen["Shock date"] == "0.50 y"
+    assert scen["Implied vol shock"].startswith("+5.00 pts")
+    assert scen["Realised vol before / after"].endswith("/ 30.00%")
+    vega = float(_rows(up, "Attribution (mean per path)")["Vega (implied vol shock)"])
+    assert vega > 0.5
+    down = simulate_hedge(
+        ex.CALLABLE, market, SPEC, HedgeInputs(market.volatility, n_paths=400, vol_shock=-0.05)
+    )
+    assert float(_rows(down, "Attribution (mean per path)")["Vega (implied vol shock)"]) < -0.5
+    late = simulate_hedge(
+        ex.CALLABLE, market, SPEC, HedgeInputs(0.25, n_paths=200, vol_shock=0.05, shock_time=2.0)
+    )
+    assert "none" in _rows(late, "Volatility scenario")["Shock"]
+    with pytest.raises(ValidationError):
+        simulate_hedge(ex.CALLABLE, market, SPEC, HedgeInputs(0.25, n_paths=2, vol_shock=-1.0))
+
+
 def test_inputs_validation() -> None:
     with pytest.raises(ValidationError):
         HedgeInputs(0.0)
@@ -67,3 +103,7 @@ def test_inputs_validation() -> None:
         HedgeInputs(0.2, rebalancing="Hourly")
     with pytest.raises(ValidationError):
         HedgeInputs(0.2, cost_bps=-1.0)
+    with pytest.raises(ValidationError):
+        HedgeInputs(0.2, shock_time=0.0)
+    with pytest.raises(ValidationError):
+        HedgeInputs(0.2, realised_vol_after=0.0)

@@ -27,6 +27,7 @@ from cbresearch.hedging.simulator import (
     HedgeCosts,
     HedgeResult,
     HedgeSummary,
+    Remark,
     delta_hedge,
 )
 from cbresearch.hedging.surface import (
@@ -46,6 +47,7 @@ __all__ = [
     "HedgeCosts",
     "HedgeResult",
     "HedgeSummary",
+    "Remark",
     "SpotPaths",
     "SurfacePoint",
     "ValueSurface",

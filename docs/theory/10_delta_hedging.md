@@ -41,8 +41,27 @@ $$
 $$
 
 $\mu$ is the expected total return of the share, jump included. Under the hedger's
-risk-neutral measure $\mu = r - q - b$. `DefaultScenario.from_model` builds the
-scenario of a `HazardModel` (recovery of the face only).
+risk-neutral measure $\mu = r - q - b$; a real-world drift (a view on the share)
+can replace it. `DefaultScenario.from_model` builds the scenario of a `HazardModel`
+(recovery of the face only). $\sigma_{real}$ may change from step to step (a regime
+change, `volatility` given as one value per step).
+
+### Implied volatility shock
+
+The marks need not stay on the surface solved at $t = 0$. With
+`Remark(time, surface)` the hedger re-marks the bond at $t_s$ on a second surface,
+normally solved at a shocked implied volatility $\sigma + \delta\sigma$
+(`market.bumped(volatility=δσ)`). From $t_s$ on the book is valued, rebalanced to
+the new Delta and exercised on that surface. The jump of the mark at $t_s$,
+
+$$
+\text{vega} = V_{\sigma+\delta\sigma}(t_s, S_{t_s}) - V_\sigma(t_s, S_{t_s}),
+$$
+
+is booked as its own P&L component. When the realised volatility follows the new
+implied level after the shock, the expected P&L is this vega jump, accrued at $r$ to
+the horizon (test below). A shock with an unchanged realised vol, by contrast, turns
+into a gamma-versus-theta loss (or gain) over the remaining life.
 
 ## The book
 
@@ -74,7 +93,7 @@ $$
 \underbrace{V(t_k, S_{k-1}) - V(t_{k-1}, S_{k-1})}_{\text{theta}}
 + \underbrace{\tfrac12 \Gamma\,\Delta S^2}_{\text{gamma}}
 + \underbrace{(\Delta - h_{held})\,\Delta S}_{\text{delta slippage}}
-+ \text{carry} + \text{costs} + \text{residual}.
++ \text{vega} + \text{carry} + \text{costs} + \text{residual}.
 $$
 
 The final P&L is the sum of these components over the steps, plus the initial
@@ -114,12 +133,17 @@ $\sigma_{be} S/\sqrt{365}$.
 * Realised volatility above or below the pricing volatility gives a significant
   gain or loss; costs and a cheaper purchase price shift the P&L as expected.
 * Exercise: forced conversion on a call and holder put are detected on their dates.
+* Volatility scenarios: a realised-vol regime change is reproduced by the paths; an
+  implied vol shock books exactly the difference of the two surfaces as vega, the
+  components still sum to the P&L, and with the realised vol following the shock the
+  mean P&L equals the vega jump accrued at $r$.
 
 ## Limits
 
 * The hedge is a share-only delta hedge: no credit hedge (CDS) or vega hedge.
-* Market inputs other than the share (volatility, rates, spread) stay constant
-  along a path, so the vega and credit P&L of a real book are absent.
+* Rates and spread stay constant along a path, so the credit P&L of a real book is
+  absent; the implied volatility moves only through the single deterministic shock
+  (no stochastic implied vol, no vega hedge).
 * Exercise is checked on the hedge dates only, with the rights of the next PDE
   node; soft-call path conditions (20 of 30 days) are not modelled.
 * Default recovery on the face only (no bond-component recovery in the scenario).
