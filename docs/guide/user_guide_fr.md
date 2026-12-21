@@ -60,7 +60,11 @@ Installation des dépendances optionnelles : `pip install -e ".[gui,market]"`.
      surface calibrée devient σ(S, t), utilisée par le PDE TF, le PDE du hedge model et le
      Monte Carlo (les arbres et les formules fermées gardent le σ plat, ce que la section
      Market des résultats indique). Le σ de la colonne 3 reste la surface au prix de
-     conversion ; le modifier translate toute la surface de vol locale. Note théorique 16 ;
+     conversion ; le modifier translate toute la surface de vol locale. Note théorique 16.
+     Ou **Heston** : le modèle à volatilité stochastique de Heston calibré sur toutes les
+     échéances de la surface (une seconde environ, une fois par snapshot ; l'ajustement
+     s'affiche dans le détail du snapshot), utilisé par le seul modèle *Monte Carlo* (les
+     autres gardent le σ plat). Modifier σ déplace √v0 et √θ d'autant. Note théorique 18 ;
    - choisis les **taux** : *Flat* (un seul taux, le taux zéro à l'échéance : le
      comportement d'avant, par défaut) ou *Curves* (la courbe Treasury ou BCE du
      snapshot, décalée à la date de valorisation et translatée pour que son taux zéro à
@@ -349,7 +353,7 @@ Voir [`library/README.md`](../../library/README.md) (en anglais). En résumé :
 | Limite | Effet | Prévu |
 |---|---|---|
 | Déclencheurs appliqués instantanément (sauf en Monte Carlo) | Arbres et PDE ignorent le décompte sur 20 jours sur 30 et le décalage trimestriel ; le modèle Monte Carlo les compte, avec un biais de régression d'environ 0,1 à 0,2 pour 100 | Condition de parité de la conversion contingente |
-| Vol locale, pas de vol stochastique | Le long terme est extrapolé au-delà de la dernière échéance ; le smile forward s'aplatit (soft call) ; arbres et formules fermées gardent un σ plat ; l'ajustement joint vol–crédit utilise un seul σ constant sur une échéance | Vol stochastique (Heston) |
+| Vol locale ou Heston | Vol locale : le long terme est extrapolé, le smile forward s'aplatit (soft call). Heston : Monte Carlo seulement, calibré sans défaut (double comptage avec le défaut du hedge model). Arbres et formules fermées gardent un σ plat ; l'ajustement joint vol–crédit utilise un seul σ constant sur une échéance | Calibration jointe Heston + défaut |
 | Taux déterministes ; courbe de crédit par catégorie de notation | Courbe sans risque tirée des emprunts d'État (Trésor, BCE AAA), pas des swaps OIS (SOFR, €STR) ; courbe de crédit de la catégorie de notation (indices en dollars, aussi pour les émetteurs en euros), pas de l'émetteur ; pas de corrélation taux–action | Courbes de spread CDS ou d'obligations classiques ; modèle de taux court |
 | Dividendes discrets répétés à partir des 12 derniers mois ; protection valorisée comme « pas de dividende » | Voir § 7 | Prévisions à partir des annonces ; κ comme variable d'état |
 | Coût d'emprunt par la parité put-call, plancher à 0 | Le financement des options se mélange à b | Taux IB via l'API |

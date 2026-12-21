@@ -140,6 +140,8 @@ TF_MODELS = frozenset({Model.TF_BINOMIAL, Model.TF_TRINOMIAL, Model.TF_PDE})
 PDE_MODELS = frozenset({Model.TF_PDE, Model.HAZARD_PDE})
 LOCAL_VOL_MODELS = frozenset({Model.TF_PDE, Model.HAZARD_PDE, Model.MONTE_CARLO})
 """Models that use ``MarketData.local_vol``; the others keep the flat volatility."""
+HESTON_MODELS = frozenset({Model.MONTE_CARLO})
+"""Models that use ``MarketData.heston``; the others keep the flat volatility."""
 #: Models taking the default assumptions η, R, α of the hedge model.
 HAZARD_MODELS = frozenset({Model.HAZARD_PDE, Model.MONTE_CARLO})
 #: Discounting schemes available for the single-factor trees (TF has its own models).
@@ -383,6 +385,17 @@ class Valuation:
                     f"used, range {lv.sigma.min():.0%}–{lv.sigma.max():.0%}"
                     if used
                     else "ignored by this model (flat σ above)",
+                ),
+            )
+        if m.heston is not None:
+            h = m.heston
+            market.insert(
+                2,
+                (
+                    "Heston stochastic volatility",
+                    f"used, √v0 {h.v0**0.5:.0%}, √θ {h.theta**0.5:.0%}, ρ {h.rho:+.2f}"
+                    if self.spec.model in HESTON_MODELS
+                    else "ignored by this model (flat σ above; Monte Carlo uses it)",
                 ),
             )
         if m.rate_curve is not None:

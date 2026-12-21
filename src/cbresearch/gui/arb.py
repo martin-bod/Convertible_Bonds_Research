@@ -32,6 +32,8 @@ from cbresearch.gui.library_service import (
     curve_market,
     discrete_dividends,
     download_snapshot,
+    heston_market,
+    heston_rows,
     input_gaps,
     joint_calibration,
     joint_rows,
@@ -41,6 +43,7 @@ from cbresearch.gui.library_service import (
     snapshot_rows,
     term_rows,
     uses_discrete_dividends,
+    uses_heston,
     uses_local_vol,
     uses_rate_curve,
     verify_map,
@@ -308,7 +311,16 @@ class ArbApp(PricerApp):
         for f in MARKET_FIELDS:
             if f.key in SNAPSHOT_FIELDS or (f.key == "borrow_cost" and implied_borrow):
                 self._set(f.key, getattr(values, f.key), f.percent)
-        self._fill_rows(self.snap_tree, snapshot_rows(self.snapshot, self.terms))
+        self._fill_rows(self.snap_tree, self._snapshot_rows())
+
+    def _snapshot_rows(self) -> list[tuple[str, str]]:
+        """Snapshot details, with the Heston fit when the Heston mode is chosen."""
+        assert self.snapshot is not None
+        assert self.terms is not None
+        rows = snapshot_rows(self.snapshot, self.terms)
+        if uses_heston(self.snapshot, self.vars["vol_choice"].get()):
+            rows += heston_rows(self.snapshot)  # calibrated once per snapshot (about 1 s)
+        return rows
 
     def _build(self) -> tuple[ConvertibleBond, MarketData, ModelSpec]:
         if self.terms is None:
@@ -336,6 +348,9 @@ class ArbApp(PricerApp):
         ):
             # Dupire local vol of the calibrated surface, shifted to the form's σ
             market = local_vol_market(market, self.snapshot, self.terms, bond)
+        if self.snapshot is not None and uses_heston(self.snapshot, self.vars["vol_choice"].get()):
+            # Heston calibrated to the surface, level shifted to the form's σ (Monte Carlo)
+            market = heston_market(market, self.snapshot, self.terms)
         self.market_price = self._read(MARKET_PRICE, optional=True)
         return bond, market, self._model_spec()
 
@@ -439,7 +454,7 @@ class ArbApp(PricerApp):
         if params.snapshot in self.snapshot_files:
             self.vars["snapshot"].set(params.snapshot)
             self.snapshot = MarketSnapshot.load(self.snapshot_files[params.snapshot])
-            self._fill_rows(self.snap_tree, snapshot_rows(self.snapshot, self.terms))
+            self._fill_rows(self.snap_tree, self._snapshot_rows())
         else:
             self.vars["snapshot"].set(NO_SNAPSHOT)
             self.snapshot = None

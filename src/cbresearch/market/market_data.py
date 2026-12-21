@@ -4,10 +4,12 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
+from cbresearch.core.exceptions import ValidationError
 from cbresearch.core.types import FloatArray
 from cbresearch.core.validation import require_finite, require_positive
 from cbresearch.market.curves import FlatCurve, SpreadedCurve, TermStructure
 from cbresearch.market.dividends import DividendSchedule
+from cbresearch.market.heston import HestonParameters
 from cbresearch.market.local_vol import LocalVolSurface
 
 
@@ -49,10 +51,15 @@ class MarketData:
         Optional local volatility ``σ(S, t)`` (:mod:`cbresearch.market.local_vol`),
         used by the PDEs and Monte Carlo instead of ``volatility``. The trees, the
         closed forms and the hedge scenarios keep the flat ``volatility``.
+    heston
+        Optional Heston stochastic volatility (:mod:`cbresearch.market.heston`), used by
+        Monte Carlo only; every other pricer keeps the flat ``volatility``. Not
+        together with ``local_vol``.
 
     Bumps of ``rate`` and ``credit_spread`` (:meth:`bumped`) shift the curves in
     parallel, so Rho and the credit sensitivity are parallel-shift sensitivities;
-    a ``volatility`` bump shifts ``local_vol`` in parallel (Vega).
+    a ``volatility`` bump shifts ``local_vol`` in parallel, and ``√v0`` and ``√θ`` of
+    ``heston`` (Vega).
     """
 
     spot: float
@@ -65,10 +72,13 @@ class MarketData:
     rate_curve: TermStructure | None = None
     credit_curve: TermStructure | None = None
     local_vol: LocalVolSurface | None = None
+    heston: HestonParameters | None = None
 
     def __post_init__(self) -> None:
         require_positive("spot", self.spot)
         require_positive("volatility", self.volatility)
+        if self.local_vol is not None and self.heston is not None:
+            raise ValidationError("give a local volatility or Heston parameters, not both")
         require_finite("rate", self.rate)
         require_finite("dividend_yield", self.dividend_yield)
         require_finite("credit_spread", self.credit_spread)
@@ -201,4 +211,5 @@ class MarketData:
                 else self.credit_curve
             ),
             local_vol=(self.local_vol.shifted(volatility) if self.local_vol is not None else None),
+            heston=(self.heston.shifted(volatility) if self.heston is not None else None),
         )

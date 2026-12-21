@@ -18,7 +18,18 @@ Paths are simulated with **daily** steps (``days_per_year``) so that the trading
 day conditions can be counted; the exercise decisions are taken on a coarser grid
 (``exercise_per_year``) with every contract event and ex-dividend date on a node.
 With a local volatility (``MarketData.local_vol``) each daily step uses ``σ(S, t)``
-at the start of the step (log-Euler). With term structures, ``r`` and ``p0`` are the
+at the start of the step (log-Euler). With Heston parameters (``MarketData.heston``)
+the variance is simulated alongside the share, with full truncation Euler
+(Lord et al. 2010): ``v⁺ = max(v, 0)``,
+
+.. math::
+
+    S \leftarrow S\,e^{(r + pη - q - v^+/2)h + \sqrt{v^+ h}\,Z_1}, \qquad
+    v \leftarrow v + κ(θ - v^+)h + ξ\sqrt{v^+ h}\,Z_2, \qquad
+    Z_2 = ρZ_1 + \sqrt{1 - ρ^2}\,Z_\perp ,
+
+both draws in antithetic pairs; the variance is then a regression state too
+(``v, v·x``). With term structures, ``r`` and ``p0`` are the
 forward rate and the hazard of the forward spread of each decision interval.
 
 Backward induction
@@ -142,6 +153,8 @@ class _Paths:
     coco_flag: BoolArray
     soft_path: bool
     coco_path: bool
+    variances: FloatArray | None = None
+    """Heston variance ``max(v, 0)`` at the decision nodes (``None`` without Heston)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -226,6 +239,7 @@ class MonteCarloPricer:
                 "coco_days": self.coco_days,
                 "adjust_conversion_ratio": self.adjust_conversion_ratio,
                 "independent_paths": self.independent_paths,
+                "heston": market.heston is not None,
                 **info,
             },
         )
@@ -244,6 +258,7 @@ class MonteCarloPricer:
         n, F = self.n_paths, bond.face
         q = market.equity_yield
         local = market.local_vol is not None
+        hes = market.heston
         m = self.model
         eta, rec = m.eta, m.recovery
         # forward rate and base hazard of each decision interval (term structures)
@@ -288,6 +303,8 @@ class MonteCarloPricer:
             np.zeros((N + 1, n)) if soft_path else np.broadcast_to(np.float64(0.0), (N + 1, n))
         )
         coco_flag = np.ones((N + 1, n), dtype=bool)
+        v = np.full(n, hes.v0) if hes is not None else None
+        variances = np.empty((N + 1, n)) if hes is not None else None
 
         # trading-day memory
         sw = self.soft_call_days[1] if self.soft_call_days is not None else 1
@@ -307,6 +324,8 @@ class MonteCarloPricer:
 
         def record(k: int) -> None:
             spots[k] = S
+            if variances is not None and v is not None:
+                variances[k] = np.maximum(v, 0.0)
             if track_kappa:
                 kappas[k] = kappa
             if soft_path and self.soft_call_days is not None:
@@ -347,7 +366,14 @@ class MonteCarloPricer:
                 half = n // 2
                 z = rng.standard_normal(half)
                 z = np.concatenate((z, -z))
-                sigma = market.vol_at(S, t) if local else market.volatility
+                if hes is not None and v is not None:
+                    vp = np.maximum(v, 0.0)
+                    sigma = np.sqrt(vp)
+                    zp = rng.standard_normal(half)
+                    z2 = hes.rho * z + math.sqrt(1.0 - hes.rho**2) * np.concatenate((zp, -zp))
+                    v = v + hes.kappa * (hes.theta - vp) * h + hes.xi * np.sqrt(vp * h) * z2
+                else:
+                    sigma = market.vol_at(S, t) if local else market.volatility
                 S = S * np.exp((r + p * eta - q - 0.5 * sigma**2) * h + sigma * math.sqrt(h) * z)
                 day += 1
                 tt = t + h
@@ -371,7 +397,17 @@ class MonteCarloPricer:
                 S = ex
 
         return _Paths(
-            terms, spots, kappas, disc, dflt, call_ok, call_count, coco_flag, soft_path, coco_path
+            terms,
+            spots,
+            kappas,
+            disc,
+            dflt,
+            call_ok,
+            call_count,
+            coco_flag,
+            soft_path,
+            coco_path,
+            variances,
         )
 
     def _backward(
@@ -394,6 +430,8 @@ class MonteCarloPricer:
                 extra.append(paths.call_count[k])
             if paths.coco_path:
                 extra.append(paths.coco_flag[k].astype(np.float64))
+            if paths.variances is not None:
+                extra.append(paths.variances[k])
             if fits is not None:
                 fit = fits[N - 1 - k]
             elif k == 0 or np.ptp(x) < 1e-12:

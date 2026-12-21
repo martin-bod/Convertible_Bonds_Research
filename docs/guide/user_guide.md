@@ -70,7 +70,10 @@ Both share the same pricing back end, so a price in one is reproducible in the o
      and Monte Carlo (the trees and closed forms keep the flat σ, and the Market section
      of the results says so). The σ of column 3 still shows the surface at the
      conversion price; editing it shifts the whole local volatility surface. Theory
-     note 16;
+     note 16. Or **Heston**: the Heston stochastic volatility model calibrated to every
+     expiry of the surface (about a second, once per snapshot; the fit shows in the
+     snapshot details), used by the *Monte Carlo* model only (the others keep the flat
+     σ). Editing σ moves √v0 and √θ by the same amount. Theory note 18;
    - pick the **rates**: *Flat* (one rate, the zero rate at maturity: the previous
      behaviour, default) or *Curves* (the snapshot's Treasury or ECB curve, rolled to the
      valuation date and shifted so that its zero rate at maturity is the rate of
@@ -354,7 +357,7 @@ See [`library/README.md`](../../library/README.md). In short:
 | Limit | Effect | Planned |
 |---|---|---|
 | Triggers applied instantaneously (except in Monte Carlo) | The lattices and PDEs ignore the 20-of-30-day counts and the quarterly look-back; the Monte Carlo model counts them, with a regression bias of about 0.1–0.2 per 100 | Parity condition of the contingent conversion |
-| Local vol, not stochastic vol | The long end is extrapolated beyond the last expiry; the forward smile flattens (soft call); the trees and closed forms keep a flat σ; the joint vol–credit fit uses one constant σ on one expiry | Stochastic vol (Heston) |
+| Local vol or Heston | Local vol: the long end is extrapolated, the forward smile flattens (soft call). Heston: Monte Carlo only, calibrated without default (double count with the hedge model's default). The trees and closed forms keep a flat σ; the joint vol–credit fit uses one constant σ on one expiry | Joint Heston + default calibration |
 | Deterministic rates; credit curve per rating bucket | Risk-free curve from government bonds (Treasury, ECB AAA), not OIS (SOFR, €STR); credit curve of the rating bucket (US-dollar indices, also for EUR issuers), not of the issuer; no rate–equity correlation | CDS or straight-bond spread curves; short-rate model |
 | Discrete dividends repeated from the last 12 months; protection as "no dividend" | See § 8 | Forecasts from announcements; κ as a state variable |
 | Borrow cost from put-call parity, floored at 0 | Funding basis of the options mixed with b | IB API rate |

@@ -33,6 +33,7 @@ mathematical correctness, numerical stability, convergence and reproducibility.
 | 13 | Rate and credit term structures: zero curves (piecewise-flat forwards), forward rate and spread per time step in the PDEs, trees and Monte Carlo, bond floor on the curves, parallel-shift Rho, official risk-free curves in the snapshots (US Treasury par yield curve bootstrapped, ECB Svensson curve), credit curve per rating bucket from the FRED ICE BofA maturity indices | `cbresearch.market.curves`, `cbresearch.market.rate_curves` |
 | 14 | Local volatility: Dupire from the calibrated surface (quadratic smiles, smooth wings, standardised-moneyness extrapolation), σ(S, t) in the TF and hedge-model PDEs and Monte Carlo | `cbresearch.calibration.local_vol`, `cbresearch.market.local_vol` |
 | 15 | Joint calibration of volatility and credit: σ, p0 and α of the hedge model with total default fitted to the option smile and the credit spread (European calls by PDE under default risk), equity-implied credit spread | `cbresearch.calibration.joint` |
+| 16 | Heston stochastic volatility: European prices (characteristic function, Lewis integral), calibration to every expiry of the surface, convertibles by Monte Carlo (full truncation, variance in the exercise regression) | `cbresearch.market.heston`, `cbresearch.calibration.heston` |
 
 ```python
 from cbresearch.hedging import ValueSurface, simulate_paths, hedge_times, delta_hedge, HedgeCosts

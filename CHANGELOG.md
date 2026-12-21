@@ -6,6 +6,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- Heston stochastic volatility. `cbresearch.market.HestonParameters` (Feller check,
+  average variance, Vega `shifted`) and `MarketData.heston` (not together with
+  `local_vol`; Vega bumps move √v0 and √θ). `cbresearch.calibration.heston` computes
+  European calls by the characteristic function in the "little trap" form and Lewis's
+  integral (`heston_call_prices`, `heston_smile`); `calibrate_heston` fits every
+  expiry of the surface. The Monte Carlo simulates the variance by full truncation
+  Euler, correlated with the share and in antithetic pairs, and uses it as a regression
+  state of the exercise rule. CB Pricer Arb: volatility choice *Heston (calibrated
+  surface, Monte Carlo only)*, with the fit in the snapshot details. On the snapshots of
+  2026-12-21 the fit is 0.6–1.2 vol points RMS over six expiries for AMZN, MSTR and BABA
+  (a flat vol: 1.7–4.3); the ASTS fit is degenerate. Theory note
+  `docs/theory/18_heston.md`.
 - Joint calibration of volatility and credit, `cbresearch.calibration.joint`. The hedge
   model with total default (η = 1) prices the listed options too. European calls are
   solved by a PDE with the hazard `p(S) = p0 (S/S_ref)^α` in the drift and the

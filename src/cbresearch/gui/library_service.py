@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Literal
 
 from cbresearch.calibration import ImpliedCarry, VolSurface, convertible_horizon, solve_bracket
+from cbresearch.calibration.heston import HestonCalibration, calibrate_heston
 from cbresearch.calibration.joint import JointCalibration, calibrate_hazard_model
 from cbresearch.calibration.local_vol import dupire_local_vol
 from cbresearch.core.exceptions import ValidationError
@@ -34,12 +35,14 @@ from cbresearch.market.yahoo import MarketSnapshot, VolChoice, fetch_snapshot, s
 MARKET_DATA = LIBRARY.parent / "data" / "market"
 """Folder of saved market snapshots (``<project>/data/market``)."""
 
-VolMode = Literal["surface", "local", "conversion", "atm", "historical"]
-"""The snapshot volatility choices, plus ``local`` (Dupire local volatility)."""
+VolMode = Literal["surface", "local", "heston", "conversion", "atm", "historical"]
+"""The snapshot volatility choices, plus ``local`` (Dupire local volatility) and
+``heston`` (Heston calibrated to the surface)."""
 
 VOL_CHOICES: dict[str, VolMode] = {
     "Calibrated surface (conversion price, bond horizon)": "surface",
     "Local volatility (Dupire, calibrated surface)": "local",
+    "Heston (calibrated surface, Monte Carlo only)": "heston",
     "Implied at the conversion price": "conversion",
     "Implied at the money": "atm",
     "Historical 1 year": "historical",
@@ -269,6 +272,54 @@ def uses_local_vol(snap: MarketSnapshot | None, mode_label: str) -> bool:
     )
 
 
+_HESTON: dict[tuple[str, str, int, int, float], HestonCalibration] = {}
+
+
+def heston_calibration(snap: MarketSnapshot) -> HestonCalibration:
+    """Heston fitted to every slice of the snapshot's surface (cached, about a second)."""
+    key = (snap.ticker, snap.as_of, len(snap.options), len(snap.puts), snap.spot)
+    if key not in _HESTON:
+        surface = calibrate(snap).surface
+        if surface is None:
+            raise ValidationError("this snapshot has no calibrated volatility surface")
+        _HESTON[key] = calibrate_heston(surface)
+    return _HESTON[key]
+
+
+def uses_heston(snap: MarketSnapshot | None, mode_label: str) -> bool:
+    """Whether the Heston mode applies (it needs a calibrated surface)."""
+    return (
+        snap is not None
+        and VOL_CHOICES.get(mode_label) == "heston"
+        and calibrate(snap).surface is not None
+    )
+
+
+def heston_market(market: MarketData, snap: MarketSnapshot, terms: TermSheet) -> MarketData:
+    """``market`` with the Heston parameters calibrated to the snapshot.
+
+    ``√v0`` and ``√θ`` are shifted by the difference between the form's ``σ`` and
+    the surface at the conversion price and horizon, so that editing ``σ`` moves the
+    volatility level (as a Vega bump does). Only Monte Carlo uses them.
+    """
+    surface = calibrate(snap).surface
+    if surface is None:
+        raise ValidationError("this snapshot has no calibrated volatility surface")
+    shift = market.volatility - surface.vol(terms.conversion_price, bond_horizon(snap, terms))
+    return replace(market, heston=heston_calibration(snap).params.shifted(shift))
+
+
+def heston_rows(snap: MarketSnapshot) -> list[tuple[str, str]]:
+    """Calibrated Heston parameters and fit, for display."""
+    c = heston_calibration(snap)
+    p = c.params
+    return [
+        ("Heston √v0 / √θ", f"{p.v0**0.5:.2%} / {p.theta**0.5:.2%}"),
+        ("Heston κ / ξ / ρ", f"{p.kappa:.2f} / {p.xi:.2f} / {p.rho:+.2f}"),
+        ("Heston fit (RMS, all expiries)", f"{c.rmse * 100:.2f} vol pts"),
+    ]
+
+
 def local_vol_market(
     market: MarketData, snap: MarketSnapshot, terms: TermSheet, bond: ConvertibleBond
 ) -> MarketData:
@@ -336,9 +387,9 @@ def market_inputs(
     """
     cal = calibrate(snap)
     sigma: VolChoice | float
-    if vol in ("surface", "local") and cal.surface is not None:
+    if vol in ("surface", "local", "heston") and cal.surface is not None:
         sigma = cal.surface.vol(terms.conversion_price, bond_horizon(snap, terms))
-    elif vol in ("surface", "local"):
+    elif vol in ("surface", "local", "heston"):
         sigma = "conversion"  # no surface: the single-expiry reading (historical without options)
     else:
         sigma = vol  # type: ignore[assignment]  # "local" is handled above
@@ -588,6 +639,9 @@ __all__ = [
     "curve_text",
     "discrete_dividends",
     "download_snapshot",
+    "heston_calibration",
+    "heston_market",
+    "heston_rows",
     "input_gaps",
     "joint_calibration",
     "joint_rows",
@@ -597,6 +651,7 @@ __all__ = [
     "snapshot_rows",
     "term_rows",
     "uses_discrete_dividends",
+    "uses_heston",
     "uses_local_vol",
     "uses_rate_curve",
     "verify_map",

@@ -132,6 +132,14 @@ def test_arb_rate_curve_mode() -> None:
         if uses_local_vol(arb.snapshot, label):
             _, local, _ = arb._build()
             assert local.local_vol is not None
+        # Heston mode: the calibrated parameters go into the market (Monte Carlo)
+        heston = next(k for k, v in VOL_CHOICES.items() if v == "heston")
+        arb.vars["vol_choice"].set(heston)
+        if uses_local_vol(arb.snapshot, label):  # same condition: a calibrated surface
+            _, hes, _ = arb._build()
+            assert hes.heston is not None
+            assert hes.local_vol is None
+        arb.vars["vol_choice"].set(label)
         # the joint fit puts the hedge model in the form
         from cbresearch.gui.library_service import calibrate, joint_calibration
         from cbresearch.gui.service import Model
