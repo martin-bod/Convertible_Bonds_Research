@@ -18,9 +18,10 @@ with Dirichlet values at both ends. ``θ = ½`` is Crank–Nicolson, ``θ = 1`` 
 implicit. ``a, c ≥ 0`` (an M-matrix, hence no spurious oscillations from the
 convection term) iff the cell Péclet number ``|ν|Δx/σ² ≤ 1``.
 
-The drift ``ν`` and the discount rate ``ρ`` may be scalars or arrays with one value
-per grid node (e.g. a hazard rate ``p(S)`` in the drift and the discounting, see
-:mod:`cbresearch.pricing.credit`). Scalars broadcast, so the constant-coefficient
+The volatility ``σ``, the drift ``ν`` and the discount rate ``ρ`` may be scalars or
+arrays with one value per grid node: a local volatility ``σ(S, t)``
+(:mod:`cbresearch.market.local_vol`), or a hazard rate ``p(S)`` in the drift and the
+discounting (:mod:`cbresearch.pricing.credit`). Scalars broadcast, so the constant-coefficient
 case is computed exactly as before.
 
 Upwinding
@@ -67,7 +68,7 @@ class BlackScholesOperator:
     included); only interior values enter the tridiagonal operator.
     """
 
-    sigma: float
+    sigma: Coefficient
     nu: Coefficient
     rho: Coefficient
     dx: float
@@ -77,7 +78,8 @@ class BlackScholesOperator:
     @property
     def coefficients(self) -> tuple[Coefficient, Coefficient, Coefficient]:
         """``(a, b, c)`` on the interior nodes (scalars for constant coefficients)."""
-        d = self.sigma**2 / (2.0 * self.dx**2)
+        sig = _interior(self.sigma)
+        d = sig**2 / (2.0 * self.dx**2)
         nu = _interior(self.nu)
         rho = _interior(self.rho)
         conv = nu / (2.0 * self.dx)
@@ -85,7 +87,7 @@ class BlackScholesOperator:
         if not self.upwind or self.peclet <= 1.0:
             return a, b, c
         nu_arr = np.broadcast_to(nu, np.shape(a) if np.ndim(a) else (1,))
-        up = np.abs(nu_arr) * self.dx / self.sigma**2 > 1.0
+        up = np.abs(nu_arr) * self.dx / np.asarray(sig) ** 2 > 1.0
         fwd, bwd = up & (nu_arr > 0.0), up & (nu_arr < 0.0)
         flux = np.abs(nu_arr) / self.dx
         a_u = np.where(bwd, d + flux, np.where(fwd, d, a))
@@ -96,7 +98,7 @@ class BlackScholesOperator:
     @property
     def peclet(self) -> float:
         """Largest cell Péclet number ``|ν|Δx/σ²`` (before any upwinding)."""
-        return float(np.max(np.abs(self.nu))) * self.dx / self.sigma**2
+        return float(np.max(np.abs(self.nu) / np.asarray(self.sigma) ** 2)) * self.dx
 
     def boundary_rho(self, index: int) -> float:
         """Discount rate at the boundary node ``index`` (0 or −1)."""

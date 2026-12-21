@@ -31,6 +31,7 @@ mathematical correctness, numerical stability, convergence and reproducibility.
 | 11 | Contract clauses: contingent conversion (stock price trigger until the free conversion date) in every pricer, make-whole table (extra shares on conversion after a call, fundamental change scenario) | `cbresearch.instruments.clauses`, `cbresearch.pricing.events` |
 | 12 | Discrete cash dividends: jump condition in the PDEs, escrowed model (Beneder–Vorst volatility) in the trees and closed forms, dividend protection, forecasts from the snapshot history, dividends in the hedge simulator | `cbresearch.market.dividends` |
 | 13 | Rate and credit term structures: zero curves (piecewise-flat forwards), forward rate and spread per time step in the PDEs, trees and Monte Carlo, bond floor on the curves, parallel-shift Rho, official risk-free curves in the snapshots (US Treasury par yield curve bootstrapped, ECB Svensson curve) | `cbresearch.market.curves`, `cbresearch.market.rate_curves` |
+| 14 | Local volatility: Dupire from the calibrated surface (quadratic smiles, smooth wings, standardised-moneyness extrapolation), σ(S, t) in the TF and hedge-model PDEs and Monte Carlo | `cbresearch.calibration.local_vol`, `cbresearch.market.local_vol` |
 
 ```python
 from cbresearch.hedging import ValueSurface, simulate_paths, hedge_times, delta_hedge, HedgeCosts
@@ -150,7 +151,7 @@ from, how to calibrate it and where it is saved.
 * [`docs/theory/`](docs/theory/index.md): one note per model (conventions, bond floor,
   Black–Scholes approximation, CRR, trinomial, Tsiveriotis–Fernandes, TF PDE, Greeks,
   convergence, AFV hedge model, delta hedging, calibration, contract clauses, discrete dividends, Monte Carlo,
-  term structures).
+  term structures, local volatility).
 * `notebooks/00_introduction/00_model_comparison.ipynb`: all models side by side, and why their
   prices differ (contract features, credit treatment, numerical error).
 * `notebooks/01_*` to `notebooks/06_*`, `notebooks/08_credit_models/` and

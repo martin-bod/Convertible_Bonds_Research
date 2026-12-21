@@ -6,6 +6,8 @@
   put-call parity;
 * :mod:`~cbresearch.calibration.vol_surface` — implied volatility surface and the
   volatility of a convertible (conversion price, bond horizon);
+* :mod:`~cbresearch.calibration.local_vol` — Dupire local volatility from the
+  implied surface;
 * :mod:`~cbresearch.calibration.implied` — volatility, credit spread or hazard rate
   implied by a convertible's market price.
 """
@@ -23,6 +25,7 @@ from cbresearch.calibration.implied import (
     implied_volatility,
     solve_bracket,
 )
+from cbresearch.calibration.local_vol import SmoothSurface, dupire_local_vol
 from cbresearch.calibration.vanilla import american_price, european_price, implied_vol, option_price
 from cbresearch.calibration.vol_surface import (
     VolSlice,
@@ -33,12 +36,14 @@ from cbresearch.calibration.vol_surface import (
 
 __all__ = [
     "ImpliedCarry",
+    "SmoothSurface",
     "VolSlice",
     "VolSurface",
     "american_parity_yield",
     "american_price",
     "convertible_horizon",
     "convertible_volatility",
+    "dupire_local_vol",
     "european_parity_yield",
     "european_price",
     "implied_carry",

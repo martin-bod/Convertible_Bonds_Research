@@ -1,5 +1,6 @@
 """Smoke test of the Tk window (skipped without a display)."""
 
+import gc
 import time
 
 import pytest
@@ -19,6 +20,9 @@ def app():  # type: ignore[no-untyped-def]
     root.withdraw()
     yield PricerApp(root)
     root.destroy()
+    # free the Tk objects now, on the main thread: a garbage collection that runs
+    # later in a worker thread would delete them there (an unraisable error)
+    gc.collect()
 
 
 def pump(app: PricerApp, timeout: float = 60.0) -> None:
@@ -120,5 +124,14 @@ def test_arb_rate_curve_mode() -> None:
         bond, market, _ = arb._build()
         assert market.rate_curve is not None
         assert market.rate_curve.zero_rate(bond.maturity) == pytest.approx(flat.rate)
+        # local volatility mode, when the snapshot has a calibrated surface
+        from cbresearch.gui.library_service import VOL_CHOICES, uses_local_vol
+
+        label = next(k for k, v in VOL_CHOICES.items() if v == "local")
+        arb.vars["vol_choice"].set(label)
+        if uses_local_vol(arb.snapshot, label):
+            _, local, _ = arb._build()
+            assert local.local_vol is not None
     finally:
         root.destroy()
+        gc.collect()  # on the main thread, as in the fixture

@@ -49,6 +49,9 @@ Discretisation
   ``t_d⁺``), ``V`` and ``C`` take the jump ``V(S, t_d⁻) = V(S − D, t_d⁺)``
   (linear interpolation in ``S``) and the rights are applied again on the
   cum-dividend share (:mod:`cbresearch.market.dividends`).
+* Local volatility (``MarketData.local_vol``): ``σ(S, t)`` at the nodes, read at
+  the middle of each time step; upwind convection where the Péclet number
+  exceeds 1.
 * Term structures: each time step uses the forward rate ``r_n`` and forward spread
   ``r_{c,n}`` of its interval (:meth:`MarketData.forward_rates`); the operators are
   rebuilt only when these change.
@@ -219,24 +222,38 @@ class TFPDEPricer:
         is_event = np.array([np.min(np.abs(events - t)) < _TIME_TOL for t in times])
         dividends = dividend_amounts(times, market, bond.maturity)
 
-        sigma, q = market.volatility, market.equity_yield
+        q = market.equity_yield
         rates = market.forward_rates(times)
         spreads = market.forward_spreads(times)
-        cache: dict[tuple[float, float], tuple[BlackScholesOperator, BlackScholesOperator]] = {}
+        local = market.local_vol is not None
+        cache: dict[
+            tuple[float, float, float], tuple[BlackScholesOperator, BlackScholesOperator]
+        ] = {}
 
         def operators(n: int) -> tuple[BlackScholesOperator, BlackScholesOperator]:
-            """Cash and equity operators over step ``n`` (forward rate and spread)."""
-            key = (float(rates[n]), float(spreads[n]))
+            """Cash and equity operators over step ``n``.
+
+            Forward rate and spread of the step, local volatility at its middle.
+            """
+            t_mid = 0.5 * float(times[n] + times[n + 1]) if local else 0.0
+            key = (float(rates[n]), float(spreads[n]), t_mid)
             if key not in cache:
+                if local:
+                    cache.clear()  # a new key every step: keep only the current one
                 r_n, y_n = key[0], key[0] + key[1]
+                sigma = market.vol_at(grid.spots, t_mid) if local else market.volatility
                 nu = r_n - q - 0.5 * sigma**2
-                op = BlackScholesOperator(sigma, nu, y_n, grid.dx)
-                if op.peclet > 1.0:
+                # local vol: upwind where a low volatility makes the Péclet number > 1
+                op = BlackScholesOperator(sigma, nu, y_n, grid.dx, upwind=local)
+                if op.peclet > 1.0 and not local:
                     raise ValidationError(
                         f"cell Péclet number {op.peclet:.3g} > 1: increase n_space"
                     )
-                cache[key] = (op, BlackScholesOperator(sigma, nu, r_n, grid.dx))
+                cache[key] = (op, BlackScholesOperator(sigma, nu, r_n, grid.dx, upwind=local))
+                peclets.append(op.peclet)
             return cache[key]
+
+        peclets: list[float] = []
 
         S = grid.spots
         kappa = bond.conversion_ratio
@@ -323,7 +340,7 @@ class TFPDEPricer:
                 value_next = V
 
         history = np.array(rows[::-1]) if keep_history else None
-        peclet = max(op.peclet for op, _ in cache.values())
+        peclet = max(peclets)
         return PDESolution(grid, V, C, times, peclet, value_next, max_iters, history)
 
     def price(self, bond: ConvertibleBond, market: MarketData) -> PricingResult:

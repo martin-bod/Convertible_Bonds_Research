@@ -8,6 +8,7 @@ from cbresearch.core.types import FloatArray
 from cbresearch.core.validation import require_finite, require_positive
 from cbresearch.market.curves import FlatCurve, SpreadedCurve, TermStructure
 from cbresearch.market.dividends import DividendSchedule
+from cbresearch.market.local_vol import LocalVolSurface
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,9 +45,14 @@ class MarketData:
     credit_curve
         Optional term structure of the credit spread (zero spreads over the
         risk-free curve), with the same role for ``credit_spread``.
+    local_vol
+        Optional local volatility ``σ(S, t)`` (:mod:`cbresearch.market.local_vol`),
+        used by the PDEs and Monte Carlo instead of ``volatility``. The trees, the
+        closed forms and the hedge scenarios keep the flat ``volatility``.
 
     Bumps of ``rate`` and ``credit_spread`` (:meth:`bumped`) shift the curves in
-    parallel, so Rho and the credit sensitivity are parallel-shift sensitivities.
+    parallel, so Rho and the credit sensitivity are parallel-shift sensitivities;
+    a ``volatility`` bump shifts ``local_vol`` in parallel (Vega).
     """
 
     spot: float
@@ -58,6 +64,7 @@ class MarketData:
     dividends: DividendSchedule = field(default_factory=DividendSchedule)
     rate_curve: TermStructure | None = None
     credit_curve: TermStructure | None = None
+    local_vol: LocalVolSurface | None = None
 
     def __post_init__(self) -> None:
         require_positive("spot", self.spot)
@@ -104,6 +111,12 @@ class MarketData:
         if not self.has_term_structure:
             return FlatCurve(self.risky_rate)
         return SpreadedCurve(self.risk_free_curve, self.spread_curve)
+
+    def vol_at(self, spots: FloatArray, t: float) -> FloatArray:
+        """``σ(S, t)``: the local volatility, or ``volatility`` at every share price."""
+        if self.local_vol is None:
+            return np.full(np.shape(spots), self.volatility)
+        return self.local_vol.vol(spots, t)
 
     def forward_rates(self, times: FloatArray) -> FloatArray:
         """Risk-free forward rate over each interval of ``times`` (``len − 1`` values).
@@ -187,4 +200,5 @@ class MarketData:
                 if self.credit_curve is not None and credit_spread != 0.0
                 else self.credit_curve
             ),
+            local_vol=(self.local_vol.shifted(volatility) if self.local_vol is not None else None),
         )

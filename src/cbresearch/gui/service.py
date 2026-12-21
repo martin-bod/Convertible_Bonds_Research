@@ -138,6 +138,8 @@ class Model(StrEnum):
 TREE_MODELS = frozenset({Model.CRR, Model.TRINOMIAL, Model.TF_BINOMIAL, Model.TF_TRINOMIAL})
 TF_MODELS = frozenset({Model.TF_BINOMIAL, Model.TF_TRINOMIAL, Model.TF_PDE})
 PDE_MODELS = frozenset({Model.TF_PDE, Model.HAZARD_PDE})
+LOCAL_VOL_MODELS = frozenset({Model.TF_PDE, Model.HAZARD_PDE, Model.MONTE_CARLO})
+"""Models that use ``MarketData.local_vol``; the others keep the flat volatility."""
 #: Models taking the default assumptions η, R, α of the hedge model.
 HAZARD_MODELS = frozenset({Model.HAZARD_PDE, Model.MONTE_CARLO})
 #: Discounting schemes available for the single-factor trees (TF has its own models).
@@ -371,6 +373,20 @@ class Valuation:
             ("Credit spread r_c", f"{m.credit_spread:.2%}"),
             ("Borrow cost b (drift r − q − b)", f"{m.borrow_cost:.2%}"),
         ]
+        if m.local_vol is not None:
+            used = self.spec.model in LOCAL_VOL_MODELS
+            lv = m.local_vol
+            market.insert(
+                2,
+                (
+                    "Local volatility (Dupire)",
+                    f"used, range {lv.sigma.min():.0%}–{lv.sigma.max():.0%}"
+                    if used
+                    else "ignored by this model (flat σ above)",
+                ),
+            )
+        if m.rate_curve is not None:
+            market.insert(-3, ("Risk-free curve", "used (r above: zero rate at maturity)"))
         diagnostics = [(k, _fmt(val)) for k, val in r.diagnostics.items()]
         return [
             ("Price", price_rows),

@@ -17,8 +17,9 @@ gives the risk-free model of the trees.
 Paths are simulated with **daily** steps (``days_per_year``) so that the trading
 day conditions can be counted; the exercise decisions are taken on a coarser grid
 (``exercise_per_year``) with every contract event and ex-dividend date on a node.
-With term structures, ``r`` and ``p0`` are the forward rate and the hazard of the
-forward spread of each decision interval.
+With a local volatility (``MarketData.local_vol``) each daily step uses ``σ(S, t)``
+at the start of the step (log-Euler). With term structures, ``r`` and ``p0`` are the
+forward rate and the hazard of the forward spread of each decision interval.
 
 Backward induction
 ------------------
@@ -241,7 +242,8 @@ class MonteCarloPricer:
         divs = dividend_amounts(times, market, T)
         N = terms.n_steps
         n, F = self.n_paths, bond.face
-        sigma, q = market.volatility, market.equity_yield
+        q = market.equity_yield
+        local = market.local_vol is not None
         m = self.model
         eta, rec = m.eta, m.recovery
         # forward rate and base hazard of each decision interval (term structures)
@@ -345,6 +347,7 @@ class MonteCarloPricer:
                 half = n // 2
                 z = rng.standard_normal(half)
                 z = np.concatenate((z, -z))
+                sigma = market.vol_at(S, t) if local else market.volatility
                 S = S * np.exp((r + p * eta - q - 0.5 * sigma**2) * h + sigma * math.sqrt(h) * z)
                 day += 1
                 tt = t + h

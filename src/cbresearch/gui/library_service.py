@@ -9,8 +9,10 @@ through the implied volatility and implied credit spread.
 from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
+from typing import Literal
 
 from cbresearch.calibration import ImpliedCarry, VolSurface, convertible_horizon, solve_bracket
+from cbresearch.calibration.local_vol import dupire_local_vol
 from cbresearch.core.exceptions import ValidationError
 from cbresearch.gui.service import MarketInputs, ModelSpec, price
 from cbresearch.instruments import ConvertibleBond
@@ -29,8 +31,12 @@ from cbresearch.market.yahoo import MarketSnapshot, VolChoice, fetch_snapshot, s
 MARKET_DATA = LIBRARY.parent / "data" / "market"
 """Folder of saved market snapshots (``<project>/data/market``)."""
 
-VOL_CHOICES: dict[str, VolChoice] = {
+VolMode = Literal["surface", "local", "conversion", "atm", "historical"]
+"""The snapshot volatility choices, plus ``local`` (Dupire local volatility)."""
+
+VOL_CHOICES: dict[str, VolMode] = {
     "Calibrated surface (conversion price, bond horizon)": "surface",
+    "Local volatility (Dupire, calibrated surface)": "local",
     "Implied at the conversion price": "conversion",
     "Implied at the money": "atm",
     "Historical 1 year": "historical",
@@ -229,6 +235,32 @@ def uses_discrete_dividends(snap: MarketSnapshot | None, mode_label: str) -> boo
     )
 
 
+def uses_local_vol(snap: MarketSnapshot | None, mode_label: str) -> bool:
+    """Whether the local volatility mode applies (it needs a calibrated surface)."""
+    return (
+        snap is not None
+        and VOL_CHOICES.get(mode_label) == "local"
+        and calibrate(snap).surface is not None
+    )
+
+
+def local_vol_market(
+    market: MarketData, snap: MarketSnapshot, terms: TermSheet, bond: ConvertibleBond
+) -> MarketData:
+    """``market`` with the Dupire local volatility of the snapshot's calibrated surface.
+
+    The local volatilities are shifted in parallel by the difference between the
+    form's ``σ`` and the surface at the conversion price and horizon, so that
+    editing ``σ`` moves the whole surface (as a Vega bump does).
+    """
+    surface = calibrate(snap).surface
+    if surface is None:
+        raise ValidationError("this snapshot has no calibrated volatility surface")
+    local = dupire_local_vol(surface, max(bond.maturity, 1e-3))
+    shift = market.volatility - surface.vol(terms.conversion_price, bond_horizon(snap, terms))
+    return replace(market, local_vol=local.shifted(shift))
+
+
 def uses_rate_curve(snap: MarketSnapshot | None, mode_label: str) -> bool:
     """Whether the curve mode applies (it needs a snapshot with risk-free yields)."""
     return (
@@ -256,7 +288,7 @@ def curve_market(
 def market_inputs(
     snap: MarketSnapshot,
     terms: TermSheet,
-    vol: VolChoice,
+    vol: VolMode,
     dividends: str = "yield",
 ) -> MarketInputs:
     """Form values of the market frame from a snapshot.
@@ -265,19 +297,19 @@ def market_inputs(
     protection (:meth:`TermSheet.priced_dividend_yield`); it is 0 with
     ``dividends="discrete"`` when the snapshot has a dividend history, the
     dividends then being priced as cash amounts (:func:`discrete_dividends`).
-    With ``vol="surface"`` the
-    volatility is the calibrated surface at the conversion price and the bond's
-    horizon. The borrow cost is the one implied by put-call parity when the
-    snapshot has puts, else 0.
+    With ``vol="surface"`` (and ``"local"``, whose local volatility surface is
+    attached by :func:`local_vol_market`) the volatility is the calibrated surface at
+    the conversion price and the bond's horizon. The borrow cost is the one implied
+    by put-call parity when the snapshot has puts, else 0.
     """
     cal = calibrate(snap)
-    if vol == "surface" and cal.surface is not None:
-        sigma: VolChoice | float = cal.surface.vol(
-            terms.conversion_price, bond_horizon(snap, terms)
-        )
+    sigma: VolChoice | float
+    if vol in ("surface", "local") and cal.surface is not None:
+        sigma = cal.surface.vol(terms.conversion_price, bond_horizon(snap, terms))
+    elif vol in ("surface", "local"):
+        sigma = "conversion"  # no surface: the single-expiry reading (historical without options)
     else:
-        # no surface: the single-expiry reading (historical without options)
-        sigma = "conversion" if vol == "surface" else vol
+        sigma = vol  # type: ignore[assignment]  # "local" is handled above
     md = snap.to_market_data(terms.conversion_price, sigma)
     q = terms.priced_dividend_yield(md.dividend_yield)
     if dividends == "discrete" and snap.dividend_history:
@@ -459,11 +491,13 @@ __all__ = [
     "discrete_dividends",
     "download_snapshot",
     "input_gaps",
+    "local_vol_market",
     "market_inputs",
     "saved_snapshots",
     "snapshot_rows",
     "term_rows",
     "uses_discrete_dividends",
+    "uses_local_vol",
     "uses_rate_curve",
     "verify_map",
 ]

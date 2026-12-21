@@ -18,10 +18,12 @@ from cbresearch.gui.library_service import (
     curve_market,
     curve_text,
     input_gaps,
+    local_vol_market,
     market_inputs,
     saved_snapshots,
     snapshot_rows,
     term_rows,
+    uses_local_vol,
     uses_rate_curve,
     verify_map,
 )
@@ -145,3 +147,29 @@ def test_risk_free_curve_from_the_snapshot() -> None:
     assert market.rate_curve.zero_rate(bond.maturity) == pytest.approx(flat.rate)
     assert market.credit_curve is None
     assert clean_price(bond, market, SPEC) != pytest.approx(clean_price(bond, flat, SPEC), abs=1e-4)
+
+
+def test_local_volatility_from_a_saved_snapshot() -> None:
+    """Dupire local vol of the calibrated surface, shifted to the form's σ."""
+    files = saved_snapshots(BOND)
+    if not files:
+        pytest.skip("no saved snapshot")
+    snap = MarketSnapshot.load(files[-1])
+    label = next(k for k, v in VOL_CHOICES.items() if v == "local")
+    if not uses_local_vol(snap, label):
+        pytest.skip("no calibrated surface in this snapshot")
+    assert not uses_local_vol(snap, next(iter(VOL_CHOICES)))
+    terms = load_terms(BOND)
+    bond = bond_at(terms, snap.valuation_date, next(iter(CONVERSION_MODES)))
+    flat = market_inputs(snap, terms, "local").to_market()
+    assert flat.volatility == pytest.approx(market_inputs(snap, terms, "surface").volatility)
+    market = local_vol_market(flat, snap, terms, bond)
+    assert market.local_vol is not None
+    assert market.local_vol.clipped == 0
+    assert market.local_vol.shift == pytest.approx(0.0, abs=1e-12)
+    bumped = local_vol_market(
+        dataclasses.replace(flat, volatility=flat.volatility + 0.02), snap, terms, bond
+    )
+    assert bumped.local_vol is not None
+    assert bumped.local_vol.shift == pytest.approx(0.02)
+    assert clean_price(bond, market, SPEC) != pytest.approx(clean_price(bond, flat, SPEC), abs=1e-3)

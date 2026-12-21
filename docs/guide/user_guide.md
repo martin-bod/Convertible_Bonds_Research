@@ -63,7 +63,12 @@ Both share the same pricing back end, so a price in one is reproducible in the o
      `data/market/`);
    - pick the **volatility**: calibrated surface at the conversion price and the bond's
      horizon (recommended, default), implied at the conversion price or at the money on
-     the longest expiry, or 1-year historical;
+     the longest expiry, or 1-year historical; or **local volatility (Dupire)**: the
+     whole calibrated surface becomes σ(S, t), used by the TF PDE, the hedge-model PDE
+     and Monte Carlo (the trees and closed forms keep the flat σ, and the Market section
+     of the results says so). The σ of column 3 still shows the surface at the
+     conversion price; editing it shifts the whole local volatility surface. Theory
+     note 16;
    - pick the **rates**: *Flat* (one rate, the zero rate at maturity: the previous
      behaviour, default) or *Risk-free curve* (the snapshot's Treasury or ECB curve,
      rolled to the valuation date and shifted so that its zero rate at maturity is the
@@ -317,7 +322,7 @@ See [`library/README.md`](../../library/README.md). In short:
 | Limit | Effect | Planned |
 |---|---|---|
 | Triggers applied instantaneously (except in Monte Carlo) | The lattices and PDEs ignore the 20-of-30-day counts and the quarterly look-back; the Monte Carlo model counts them, with a regression bias of about 0.1–0.2 per 100 | Parity condition of the contingent conversion |
-| Flat vol in the pricers | The surface is read at one point (conversion price, horizon); no local or stochastic vol | Local vol in the PDE |
+| Local vol, not stochastic vol | One usable expiry per snapshot: the long end is extrapolated; the forward smile flattens (soft call); the trees and closed forms keep a flat σ | Stochastic vol (Heston); joint calibration with the hazard rate |
 | Deterministic rates; credit curve not filled from data | Risk-free curve from government bonds (Treasury, ECB AAA), not OIS (SOFR, €STR); the credit spread stays flat in the GUI (credit curves via the library); no rate–equity correlation | CDS or straight-bond spread curves; short-rate model |
 | Discrete dividends repeated from the last 12 months; protection as "no dividend" | See § 8 | Forecasts from announcements; κ as a state variable |
 | Borrow cost from put-call parity, floored at 0 | Funding basis of the options mixed with b | IB API rate |

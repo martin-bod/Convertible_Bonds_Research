@@ -8,6 +8,7 @@ from cbresearch.market.curves import (
     ZeroCurve,
 )
 from cbresearch.market.dividends import CashDividend, DividendSchedule
+from cbresearch.market.local_vol import LocalVolSurface
 from cbresearch.market.market_data import MarketData
 
 __all__ = [
@@ -15,6 +16,7 @@ __all__ = [
     "DiscountCurve",
     "DividendSchedule",
     "FlatCurve",
+    "LocalVolSurface",
     "MarketData",
     "SpreadedCurve",
     "TermStructure",

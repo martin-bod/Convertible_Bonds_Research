@@ -53,7 +53,11 @@ Installation des dépendances optionnelles : `pip install -e ".[gui,market]"`.
      les données Yahoo + FRED, qui sont enregistrées dans `data/market/` ;
    - choisis la **volatilité** : surface calibrée au prix de conversion et à l'horizon de
      l'obligation (recommandé, par défaut), implicite au prix de conversion ou ATM sur
-     l'échéance la plus longue, ou historique 1 an ;
+     l'échéance la plus longue, ou historique 1 an ; ou **vol locale (Dupire)** : toute la
+     surface calibrée devient σ(S, t), utilisée par le PDE TF, le PDE du hedge model et le
+     Monte Carlo (les arbres et les formules fermées gardent le σ plat, ce que la section
+     Market des résultats indique). Le σ de la colonne 3 reste la surface au prix de
+     conversion ; le modifier translate toute la surface de vol locale. Note théorique 16 ;
    - choisis les **taux** : *Flat* (un seul taux, le taux zéro à l'échéance : le
      comportement d'avant, par défaut) ou *Risk-free curve* (la courbe Treasury ou BCE du
      snapshot, décalée à la date de valorisation et translatée pour que son taux zéro à
@@ -311,7 +315,7 @@ Voir [`library/README.md`](../../library/README.md) (en anglais). En résumé :
 | Limite | Effet | Prévu |
 |---|---|---|
 | Déclencheurs appliqués instantanément (sauf en Monte Carlo) | Arbres et PDE ignorent le décompte sur 20 jours sur 30 et le décalage trimestriel ; le modèle Monte Carlo les compte, avec un biais de régression d'environ 0,1 à 0,2 pour 100 | Condition de parité de la conversion contingente |
-| Vol plate dans les pricers | La surface est lue en un point (prix de conversion, horizon) ; pas de vol locale ni stochastique | Vol locale dans la PDE |
+| Vol locale, pas de vol stochastique | Une seule échéance exploitable par snapshot : le long terme est extrapolé ; le smile forward s'aplatit (soft call) ; arbres et formules fermées gardent un σ plat | Vol stochastique (Heston) ; calibration jointe avec l'intensité de défaut |
 | Taux déterministes ; courbe de crédit non alimentée par les données | Courbe sans risque tirée des emprunts d'État (Trésor, BCE AAA), pas des swaps OIS (SOFR, €STR) ; spread de crédit plat dans la GUI (courbes de crédit via la bibliothèque) ; pas de corrélation taux–action | Courbes de spread CDS ou d'obligations classiques ; modèle de taux court |
 | Dividendes discrets répétés à partir des 12 derniers mois ; protection valorisée comme « pas de dividende » | Voir § 7 | Prévisions à partir des annonces ; κ comme variable d'état |
 | Coût d'emprunt par la parité put-call, plancher à 0 | Le financement des options se mélange à b | Taux IB via l'API |

@@ -31,11 +31,13 @@ from cbresearch.gui.library_service import (
     discrete_dividends,
     download_snapshot,
     input_gaps,
+    local_vol_market,
     market_inputs,
     saved_snapshots,
     snapshot_rows,
     term_rows,
     uses_discrete_dividends,
+    uses_local_vol,
     uses_rate_curve,
     verify_map,
 )
@@ -320,6 +322,11 @@ class ArbApp(PricerApp):
         ):
             # the snapshot's risk-free curve, shifted to the form's rate at maturity
             market = curve_market(market, self.snapshot, bond.maturity, day)
+        if self.snapshot is not None and uses_local_vol(
+            self.snapshot, self.vars["vol_choice"].get()
+        ):
+            # Dupire local vol of the calibrated surface, shifted to the form's σ
+            market = local_vol_market(market, self.snapshot, self.terms, bond)
         self.market_price = self._read(MARKET_PRICE, optional=True)
         return bond, market, self._model_spec()
 

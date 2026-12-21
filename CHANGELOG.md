@@ -6,6 +6,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- Local volatility: `cbresearch.calibration.dupire_local_vol` builds `σ(S, t)` from the
+  calibrated implied surface with Dupire's formula in total variance (quadratic smile
+  per expiry, smooth bounded `tanh` wings, smile held in standardised moneyness `k/√T`
+  beyond the last expiry, analytic derivatives, clipping counted).
+  `cbresearch.market.LocalVolSurface` (grid in log-moneyness and time, follows the
+  forward, parallel `shifted`); `MarketData.local_vol` and `vol_at`; volatility bumps
+  shift it. The finite-difference operator takes a volatility per node; the TF and
+  hedge-model PDEs and Monte Carlo use `σ(S, t)`, the trees and closed forms the flat σ.
+  CB Pricer Arb: *Local volatility (Dupire, calibrated surface)* volatility choice
+  (shifted to the form's σ); the results show whether the model uses it. Theory note
+  `docs/theory/16_local_volatility.md`.
 - Official risk-free curves `cbresearch.market.rate_curves`: US Treasury par yield curve
   (14 tenors, 1 month to 30 years, bootstrapped to continuous zero rates) and ECB AAA
   Svensson curve (six daily parameters, sampled from 1 month to 30 years). Snapshots

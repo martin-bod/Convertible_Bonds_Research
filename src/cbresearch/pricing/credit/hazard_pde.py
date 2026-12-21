@@ -40,6 +40,11 @@ Recovery bases
     then ``V`` is re-solved as an LCP with ``RB`` as explicit source, and
     ``B = min(B, V)``, ``C = V − B``. With ``R = 0`` both bases give the same ``V``.
 
+Local volatility
+----------------
+With ``MarketData.local_vol`` the nodes carry ``σ(S, t)`` read at the middle of each
+time step (in the diffusion and in the drift ``−σ²/2``).
+
 Term structures
 ---------------
 Each time step uses the forward rate ``r_n`` and the hazard
@@ -292,25 +297,38 @@ class HazardPDEPricer:
 
         m = self.model
         S = grid.spots
-        sigma, q = market.volatility, market.equity_yield
+        q = market.equity_yield
         coupled = m.basis is RecoveryBasis.BOND_COMPONENT and m.recovery > 0.0
         rates = market.forward_rates(times)
         hazards = m.base_hazards(market, times)
-        cache: dict[tuple[float, float], _Step] = {}
+        local = market.local_vol is not None
+        cache: dict[tuple[float, float, float], _Step] = {}
+        peclets: list[float] = []
+        upwinds: list[int] = []
 
         def step(n: int) -> _Step:
-            """Hazard, operators and setup over step ``n`` (forward rate and hazard)."""
-            key = (float(rates[n]), float(hazards[n]))
+            """Hazard, operators and setup over step ``n``.
+
+            Forward rate and hazard of the step, local volatility at its middle.
+            """
+            t_mid = 0.5 * float(times[n] + times[n + 1]) if local else 0.0
+            key = (float(rates[n]), float(hazards[n]), t_mid)
             if key not in cache:
+                if local:
+                    cache.clear()  # a new key every step: keep only the current one
                 r_n = key[0]
                 p_n = m.hazard_rate(S, bond, market, key[1])
+                sigma = market.vol_at(S, t_mid) if local else market.volatility
                 nu = r_n + p_n * m.eta - q - 0.5 * sigma**2
                 op_v = BlackScholesOperator(sigma, nu, r_n + p_n, grid.dx, upwind=True)
                 op_b = BlackScholesOperator(
                     sigma, nu, r_n + p_n * (1.0 - m.recovery), grid.dx, upwind=True
                 )
-                upwind = int(np.sum(np.abs(nu[1:-1]) * grid.dx / sigma**2 > 1.0))
+                sig2 = np.broadcast_to(np.asarray(sigma) ** 2, S.shape)
+                upwind = int(np.sum(np.abs(nu[1:-1]) * grid.dx / sig2[1:-1] > 1.0))
                 cache[key] = _Step(_Setup(bond, terms, S, p_n, m, r_n, q), op_v, op_b, upwind)
+                peclets.append(op_v.peclet)
+                upwinds.append(upwind)
             return cache[key]
 
         N = terms.n_steps
@@ -367,8 +385,8 @@ class HazardPDEPricer:
             B if coupled else None,
             first.setup.hazard,
             times,
-            max(st.op_v.peclet for st in cache.values()),
-            max(st.upwind_nodes for st in cache.values()),
+            max(peclets),
+            max(upwinds),
             value_next,
             max_iters,
             np.array(rows[::-1]) if keep_history else None,
