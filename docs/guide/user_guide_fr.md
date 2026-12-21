@@ -16,7 +16,7 @@ traite de la pratique.
 | Usage | Tests libres, contrats théoriques | Obligations réelles de la bibliothèque, comparaison au marché |
 | Contrat | Saisi à la main (maturité, κ, coupon, call, put) | Chargé depuis `library/terms/<id>.json` |
 | Marché | Saisi à la main, ou exemples prédéfinis | Snapshot Yahoo + FRED, saisie manuelle, jeux de paramètres enregistrés |
-| Modèles, Greeks | Les 8 modèles, Greeks et profils | Identiques |
+| Modèles, Greeks | Les 9 modèles (Monte Carlo : pas de profils, Greeks par chocs), Greeks et profils | Identiques |
 | En plus | — | Prix de marché : riche ou cheap, vol implicite, spread implicite |
 
 Les deux raccourcis `.app` se trouvent à la racine du projet. Ils lancent le Python de
@@ -37,7 +37,8 @@ Installation des dépendances optionnelles : `pip install -e ".[gui,market]"`.
 2. **Date de valorisation** et **mode de conversion** :
    - *Contingent* (par défaut) : avant la date de conversion libre, la conversion exige
      une action au-dessus du déclencheur (130 % ou 150 % du prix de conversion), appliqué
-     instantanément et non sur 20 jours sur 30. Une obligation rappelée (call) reste
+     instantanément et non sur 20 jours sur 30 (le modèle *Monte Carlo* compte les jours de
+     bourse, note théorique 14). Une obligation rappelée (call) reste
      toujours convertible. Note théorique 12.
    - *Any time* ignore les conditions de conversion contingente. C'est un peu optimiste
      pour le porteur.
@@ -269,7 +270,7 @@ Voir [`library/README.md`](../../library/README.md) (en anglais). En résumé :
 
 | Limite | Effet | Prévu |
 |---|---|---|
-| Déclencheur de conversion contingente appliqué instantanément | Pas de moyenne sur 20 jours sur 30, pas de décalage trimestriel, pas de condition de parité | Déclencheur dépendant du chemin (Monte Carlo) |
+| Déclencheurs appliqués instantanément (sauf en Monte Carlo) | Arbres et PDE ignorent le décompte sur 20 jours sur 30 et le décalage trimestriel ; le modèle Monte Carlo les compte, avec un biais de régression d'environ 0,1 à 0,2 pour 100 | Condition de parité de la conversion contingente |
 | Vol plate dans les pricers, courbes de taux et de crédit plates | La surface est lue en un point (prix de conversion, horizon) ; pas de vol locale ni stochastique | Vol locale dans la PDE ; courbes de taux et de crédit |
 | Dividendes discrets répétés à partir des 12 derniers mois ; protection valorisée comme « pas de dividende » | Voir § 7 | Prévisions à partir des annonces ; κ comme variable d'état |
 | Coût d'emprunt par la parité put-call, plancher à 0 | Le financement des options se mélange à b | Taux IB via l'API |

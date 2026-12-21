@@ -257,7 +257,9 @@ class TermSheet:
         if trigger is None or self.free_conversion_start <= valuation_date:
             return None
         until = year_fraction(valuation_date, self.free_conversion_start)
-        return ContingentConversion(trigger, until)
+        month = 3 * ((valuation_date.month - 1) // 3) + 1  # start of the current quarter
+        quarter = year_fraction(valuation_date, date(valuation_date.year, month, 1))
+        return ContingentConversion(trigger, until, quarter)
 
     def make_whole_table(self, valuation_date: date, face: float = 100.0) -> MakeWholeTable | None:
         """Make-whole table (``conversion.make_whole``) in shares per ``face``.

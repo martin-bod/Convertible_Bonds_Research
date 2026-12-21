@@ -26,6 +26,7 @@ from cbresearch.pricing.base import PricingResult
 from cbresearch.pricing.black_scholes import BlackScholesApproximation
 from cbresearch.pricing.bond import bond_floor, macaulay_duration, put_adjusted_bond_floor
 from cbresearch.pricing.credit import HazardModel, HazardPDEPricer, RecoveryBasis
+from cbresearch.pricing.monte_carlo import MonteCarloPricer
 from cbresearch.pricing.policy import CallTreatment
 from cbresearch.pricing.trees import CRRPricer, Discounting, TrinomialPricer
 from cbresearch.pricing.tsiveriotis_fernandes import (
@@ -131,11 +132,14 @@ class Model(StrEnum):
     TF_TRINOMIAL = "TF trinomial"
     TF_PDE = "TF PDE (Crank–Nicolson)"
     HAZARD_PDE = "Hedge model PDE (AFV, Poisson default)"
+    MONTE_CARLO = "Monte Carlo (Longstaff–Schwartz, hedge model)"
 
 
 TREE_MODELS = frozenset({Model.CRR, Model.TRINOMIAL, Model.TF_BINOMIAL, Model.TF_TRINOMIAL})
 TF_MODELS = frozenset({Model.TF_BINOMIAL, Model.TF_TRINOMIAL, Model.TF_PDE})
 PDE_MODELS = frozenset({Model.TF_PDE, Model.HAZARD_PDE})
+#: Models taking the default assumptions η, R, α of the hedge model.
+HAZARD_MODELS = frozenset({Model.HAZARD_PDE, Model.MONTE_CARLO})
 #: Discounting schemes available for the single-factor trees (TF has its own models).
 SINGLE_FACTOR_DISCOUNTING = (Discounting.RISK_FREE, Discounting.RISKY, Discounting.BLENDED)
 
@@ -156,6 +160,9 @@ class ModelSpec:
     recovery: float = 0.0
     recovery_basis: RecoveryBasis = RecoveryBasis.FACE
     alpha: float = 0.0
+    n_paths: int = 20_000
+    trading_days: bool = True
+    """Monte Carlo: soft call and contingent conversion on 20 of 30 trading days."""
 
     def hazard_model(self) -> HazardModel:
         """Default assumptions of the hedge model (``p0`` implied from the spread)."""
@@ -180,7 +187,12 @@ class ModelSpec:
             rows += [("Space nodes", str(self.n_space)), ("Time steps", str(self.n_time))]
         if self.model is Model.TF_PDE:
             rows.append(("Constraints", self.constraints.value))
-        if self.model is Model.HAZARD_PDE:
+        if self.model is Model.MONTE_CARLO:
+            rows += [
+                ("Paths", str(self.n_paths)),
+                ("Triggers", "20 of 30 trading days" if self.trading_days else "instantaneous"),
+            ]
+        if self.model in HAZARD_MODELS:
             rows += [
                 ("Share jump on default η", f"{self.eta:g}"),
                 ("Recovery R", f"{self.recovery:.0%}"),
@@ -201,6 +213,13 @@ def _pde(spec: ModelSpec) -> TFPDEPricer | HazardPDEPricer:
         spec.n_time,
         call_treatment=spec.call_treatment,
         constraints=spec.constraints,
+    )
+
+
+def _monte_carlo(spec: ModelSpec) -> MonteCarloPricer:
+    days = (20, 30) if spec.trading_days else None
+    return MonteCarloPricer(
+        spec.n_paths, model=spec.hazard_model(), soft_call_days=days, coco_days=days
     )
 
 
@@ -227,6 +246,8 @@ def price(bond: ConvertibleBond, market: MarketData, spec: ModelSpec) -> Pricing
         return TFTrinomialPricer(spec.n_steps, smoothing=spec.smoothing, call_treatment=ct).price(
             bond, market
         )
+    if m is Model.MONTE_CARLO:
+        return _monte_carlo(spec).price(bond, market)
     return _pde(spec).price(bond, market)
 
 
@@ -240,6 +261,9 @@ def greeks(bond: ConvertibleBond, market: MarketData, spec: ModelSpec) -> Greeks
         return bump_greeks(TFEuropeanClosedForm(), bond, market, fine)
     if m in PDE_MODELS:
         return pde_greeks(bond, market, _pde(spec))
+    if m is Model.MONTE_CARLO:
+        # common random numbers (fixed seed) keep the bumps smooth
+        return bump_greeks(_monte_carlo(spec), bond, market, BumpSizes(spot=0.02, vol=0.02))
     kind = "binomial" if m in (Model.CRR, Model.TF_BINOMIAL) else "trinomial"
     discounting = "tf" if m in TF_MODELS else spec.discounting.value
     return tree_greeks(

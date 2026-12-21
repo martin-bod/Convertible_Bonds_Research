@@ -1,0 +1,451 @@
+r"""Least-squares Monte Carlo (Longstaff–Schwartz) pricer for convertible bonds.
+
+Model
+-----
+The hedge model of :mod:`cbresearch.pricing.credit` (AFV 2003) with recovery on
+the face value: before default the share follows
+
+.. math:: dS/S = (r + p(S)η - q)\,dt + σ\,dW,
+
+and every cash flow is discounted at ``r + p(S)``, a default at ``t`` paying
+``max(κS(1 − η), R·F)`` (conversion only while it is allowed). Instead of drawing
+default times, each path carries its survival-weighted discount factor and
+collects the default payment as a flow ``p · payoff · dt``: this is the
+probabilistic form of the hedge-model PDE, with less noise. ``p = 0`` (zero spread)
+gives the risk-free model of the trees.
+
+Paths are simulated with **daily** steps (``days_per_year``) so that the trading
+day conditions can be counted; the exercise decisions are taken on a coarser grid
+(``exercise_per_year``) with every contract event and ex-dividend date on a node.
+
+Backward induction
+------------------
+At each decision node the continuation value is regressed on the parity
+``x = κ_path S / F``: ``1, x, x², x³`` and hinges ``max(x − x_q, 0)`` at seven
+quantiles of ``x`` (a cubic alone misplaces the conversion and call boundaries by
+up to 2% of the price), plus the state of the path-dependent triggers when they
+are on (the soft-call day count ``c`` and the contingent conversion flag ``f``,
+with ``c, c·x, f, f·x``). The rights are then applied as in
+:func:`~cbresearch.pricing.policy.apply_exercise_policy`:
+
+1. issuer call where allowed and the continuation exceeds the payoff on call
+   ``max(call, κ_call S + c_conv)``;
+2. holder put or conversion where it beats the continuation;
+3. otherwise the path keeps its realised (discounted) future value.
+
+The price is the mean over paths at ``t = 0``, with the standard error in the
+diagnostics (antithetic pairs averaged first). By default the regressions are
+fitted on an independent set of paths (``independent_paths``): fitting and valuing
+on the same paths lets the exercise rule see the future and biases the price up
+(+0.3 on the example contracts). What remains is the error of the estimated rule:
+the holder exercises a little too early (low bias) and the issuer calls a little
+off the boundary (high bias), about 0.1–0.2 per 100 at 100,000 paths.
+
+What the lattice and PDE pricers cannot do
+------------------------------------------
+* ``soft_call_days=(20, 30)``: the issuer may call only if the share closed at or
+  above the trigger on at least 20 of the last 30 trading days.
+* ``coco_days=(20, 30)``: before the free conversion date, conversion is allowed
+  during a quarter only if the share closed at or above the trigger on at least 20
+  of the last 30 trading days of the previous quarter
+  (:attr:`~cbresearch.instruments.clauses.ContingentConversion.quarter_start`).
+  Before the first quarter end the condition is read on ``S0``.
+* ``adjust_conversion_ratio=True``: full dividend protection, path by path; at each
+  discrete dividend ``κ ← κ S / (S − D)`` (``S`` cum-dividend), so the holder keeps
+  the parity while the call and put prices stay in cash.
+
+``None`` for the day counts gives the instantaneous conditions of the other pricers.
+"""
+
+import math
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from cbresearch.core.exceptions import ValidationError
+from cbresearch.core.types import BoolArray, FloatArray
+from cbresearch.core.validation import require_int_at_least
+from cbresearch.instruments.convertible import ConvertibleBond
+from cbresearch.market.market_data import MarketData
+from cbresearch.pricing.base import PricingResult
+from cbresearch.pricing.bond.bond_floor import bond_floor
+from cbresearch.pricing.credit.default_model import HazardModel, RecoveryBasis
+from cbresearch.pricing.finite_difference.contract import conversion_cash, dividend_amounts
+from cbresearch.pricing.time_grid import (
+    ContractTerms,
+    build_contract_terms,
+    event_aligned_times,
+)
+
+DayCount = tuple[int, int]
+"""``(days, window)``: at least ``days`` of the last ``window`` trading days."""
+
+
+def _check_days(name: str, value: DayCount | None) -> None:
+    if value is None:
+        return
+    days, window = value
+    if not 1 <= days <= window:
+        raise ValidationError(f"{name} must satisfy 1 <= days <= window")
+
+
+_KNOTS = (0.1, 0.25, 0.4, 0.5, 0.6, 0.75, 0.9)
+"""Quantiles of the parity where the regression basis has a hinge ``max(x − x_q, 0)``."""
+
+
+@dataclass(frozen=True, slots=True)
+class _Fit:
+    """Regression of the continuation value at one decision node."""
+
+    knots: tuple[float, ...]
+    beta: FloatArray
+
+    @staticmethod
+    def basis(x: FloatArray, extra: list[FloatArray], knots: tuple[float, ...]) -> FloatArray:
+        """``1, x, x², x³``, hinges at the knots, and ``e, e·x`` per extra state."""
+        cols = [np.ones_like(x), x, x * x, x**3]
+        cols += [np.maximum(x - kn, 0.0) for kn in knots]
+        for e in extra:
+            cols += [e, e * x]
+        out: FloatArray = np.column_stack(cols)
+        return out
+
+    @classmethod
+    def estimate(cls, y: FloatArray, x: FloatArray, extra: list[FloatArray]) -> "_Fit":
+        """Least squares of ``y`` on the basis, knots at the quantiles of ``x``."""
+        knots = tuple(float(v) for v in np.quantile(x, _KNOTS))
+        beta, *_ = np.linalg.lstsq(cls.basis(x, extra, knots), y, rcond=None)
+        return cls(knots, beta)
+
+    def predict(self, x: FloatArray, extra: list[FloatArray]) -> FloatArray:
+        """Continuation estimate at the given states."""
+        if len(self.beta) == 1:
+            return np.full(x.shape, float(self.beta[0]))
+        out: FloatArray = self.basis(x, extra, self.knots) @ self.beta
+        return out
+
+
+@dataclass(frozen=True, slots=True)
+class _Paths:
+    """Simulated states on the decision grid (``[node, path]`` arrays)."""
+
+    terms: ContractTerms
+    spots: FloatArray
+    kappas: FloatArray
+    disc: FloatArray
+    dflt: FloatArray
+    call_ok: BoolArray
+    call_count: FloatArray
+    coco_flag: BoolArray
+    soft_path: bool
+    coco_path: bool
+
+
+@dataclass(frozen=True, slots=True)
+class MonteCarloPricer:
+    """Longstaff–Schwartz pricer under the hedge model (see the module docstring).
+
+    Parameters
+    ----------
+    n_paths
+        Number of paths (even: antithetic pairs).
+    seed
+        Seed of the random generator (results are reproducible).
+    days_per_year
+        Simulation steps per year (trading days).
+    exercise_per_year
+        Approximate number of exercise decision dates per year.
+    model
+        Default assumptions; only the ``face`` recovery basis is supported.
+    soft_call_days, coco_days
+        Trading-day conditions of the soft call and the contingent conversion;
+        ``None`` for the instantaneous condition.
+    adjust_conversion_ratio
+        Full dividend protection by adjustment of the conversion ratio at each
+        discrete dividend of the market.
+    independent_paths
+        Fit the regressions on a separate set of paths (seed ``seed + 1``) and value
+        on the main set, which removes the upward foresight bias of in-sample
+        regressions (twice the time).
+    """
+
+    n_paths: int = 20_000
+    seed: int = 42
+    days_per_year: int = 252
+    exercise_per_year: int = 52
+    model: HazardModel = field(default_factory=HazardModel)
+    soft_call_days: DayCount | None = (20, 30)
+    coco_days: DayCount | None = (20, 30)
+    adjust_conversion_ratio: bool = False
+    independent_paths: bool = True
+
+    def __post_init__(self) -> None:
+        require_int_at_least("n_paths", self.n_paths, 2)
+        if self.n_paths % 2:
+            raise ValidationError("n_paths must be even (antithetic pairs)")
+        require_int_at_least("days_per_year", self.days_per_year, 1)
+        require_int_at_least("exercise_per_year", self.exercise_per_year, 1)
+        _check_days("soft_call_days", self.soft_call_days)
+        _check_days("coco_days", self.coco_days)
+        if self.model.basis is RecoveryBasis.BOND_COMPONENT and self.model.recovery > 0.0:
+            raise ValidationError("the Monte Carlo pricer supports the face recovery basis only")
+
+    @property
+    def name(self) -> str:
+        """Model identifier."""
+        return "monte_carlo_lsm"
+
+    def price(self, bond: ConvertibleBond, market: MarketData) -> PricingResult:
+        """Return the Longstaff–Schwartz price and its standard error (diagnostics)."""
+        if self.independent_paths:
+            _, fits = self._backward(bond, self._simulate(bond, market, self.seed + 1), None)
+            paths = self._simulate(bond, market, self.seed)
+            values, _ = self._backward(bond, paths, fits)
+        else:
+            paths = self._simulate(bond, market, self.seed)
+            values, _ = self._backward(bond, paths, None)
+        info = {"n_exercise_dates": paths.terms.n_steps}
+        half = self.n_paths // 2
+        pairs = 0.5 * (values[:half] + values[half:])
+        price = float(pairs.mean())
+        stderr = float(pairs.std(ddof=1) / math.sqrt(half))
+        return PricingResult(
+            price=price,
+            model=self.name,
+            bond_floor=bond_floor(bond, market),
+            parity=float(bond.parity(market.spot)),
+            accrued_interest=bond.accrued_interest(0.0),
+            diagnostics={
+                "stderr": stderr,
+                "n_paths": self.n_paths,
+                "seed": self.seed,
+                "soft_call_days": self.soft_call_days,
+                "coco_days": self.coco_days,
+                "adjust_conversion_ratio": self.adjust_conversion_ratio,
+                "independent_paths": self.independent_paths,
+                **info,
+            },
+        )
+
+    # ------------------------------------------------------------------ internals
+
+    def _simulate(self, bond: ConvertibleBond, market: MarketData, seed: int) -> "_Paths":
+        """Simulate the paths and the path-dependent states on the decision grid."""
+        T = bond.maturity
+        ex_dates = market.dividends_before(T).times
+        n_ex = max(1, math.ceil(T * self.exercise_per_year - 1e-9))
+        times = event_aligned_times(bond, n_ex, ex_dates)
+        terms = build_contract_terms(bond, times)
+        divs = dividend_amounts(times, market, T)
+        N = terms.n_steps
+        n, F = self.n_paths, bond.face
+        sigma, r, q = market.volatility, market.rate, market.equity_yield
+        m = self.model
+        eta, rec = m.eta, m.recovery
+
+        # trigger levels
+        cp = bond.conversion_price
+        call_levels = [
+            (p.start, p.end, p.trigger * cp) for p in bond.calls.periods if p.trigger is not None
+        ]
+        soft_path = self.soft_call_days is not None and bool(call_levels)
+        coco = bond.contingent_conversion
+        coco_path = self.coco_days is not None and coco is not None and coco.until > 0.0
+        coco_level = coco.trigger * cp if coco is not None else math.inf
+
+        def call_level(t: float) -> float:
+            """Trigger of the soft-call period active at ``t`` or the next one."""
+            for _start, end, level in call_levels:
+                if t <= end + 1e-12:
+                    return level
+            return math.inf
+
+        rng = np.random.default_rng(seed)
+        S = np.full(n, market.spot)
+        kappa = np.full(n, bond.conversion_ratio)
+
+        spots = np.empty((N + 1, n))
+        # read-only broadcasts where a state never changes (memory: nodes x paths)
+        track_kappa = self.adjust_conversion_ratio and bool(np.any(divs > 0.0))
+        defaults = m.base_hazard(market) > 0.0
+        kappas = (
+            np.empty((N + 1, n))
+            if track_kappa
+            else np.broadcast_to(np.float64(bond.conversion_ratio), (N + 1, n))
+        )
+        disc = np.empty((N, n))  # discount factor from node k to node k + 1
+        # default flows over (t_k, t_k+1], valued at t_k
+        dflt = np.zeros((N, n)) if defaults else np.broadcast_to(np.float64(0.0), (N, n))
+        call_ok = np.zeros((N + 1, n), dtype=bool)
+        call_count = (
+            np.zeros((N + 1, n)) if soft_path else np.broadcast_to(np.float64(0.0), (N + 1, n))
+        )
+        coco_flag = np.ones((N + 1, n), dtype=bool)
+
+        # trading-day memory
+        sw = self.soft_call_days[1] if self.soft_call_days is not None else 1
+        cw = self.coco_days[1] if self.coco_days is not None else 1
+        soft_mem = np.zeros((sw, n), dtype=bool)
+        coco_mem = np.zeros((cw, n), dtype=bool)
+        if soft_path:
+            soft_mem[:] = call_level(0.0) <= S
+        flag = coco_level <= S  # condition read on S0 before the first quarter end
+        if coco_path:
+            coco_mem[:] = flag
+        day = 0
+        next_quarter = math.inf
+        if coco_path and coco is not None:
+            k = math.floor(-coco.quarter_start * 4.0) + 1
+            next_quarter = coco.quarter_start + k / 4.0
+
+        def record(k: int) -> None:
+            spots[k] = S
+            if track_kappa:
+                kappas[k] = kappa
+            if soft_path and self.soft_call_days is not None:
+                cnt = soft_mem.sum(axis=0)
+                call_count[k] = cnt / self.soft_call_days[1]
+                call_ok[k] = cnt >= self.soft_call_days[0]
+            else:
+                call_ok[k] = terms.call_trigger[k] <= S
+            if coco is None or not coco.is_active(float(times[k])):
+                coco_flag[k] = True
+            elif coco_path:
+                coco_flag[k] = flag
+            else:
+                coco_flag[k] = coco_level <= S
+
+        record(0)
+        for k in range(N):
+            t0, t1 = float(times[k]), float(times[k + 1])
+            m_sub = max(1, math.ceil((t1 - t0) * self.days_per_year - 1e-9))
+            h = (t1 - t0) / m_sub
+            can_conv = bool(terms.can_convert[k])
+            df = np.ones(n)
+            flows = np.zeros(n)
+            for j in range(m_sub):
+                t = t0 + j * h
+                p = m.hazard_rate(S, bond, market)
+                # default flow at the start of the sub-step (left point)
+                if np.any(p > 0.0):
+                    conv_ok = can_conv & (
+                        np.ones(n, dtype=bool)
+                        if coco is None or not coco.is_active(t)
+                        else (flag if coco_path else coco_level <= S)
+                    )
+                    payoff = np.maximum(np.where(conv_ok, kappa * S * (1.0 - eta), 0.0), rec * F)
+                    flows += df * p * payoff * h
+                df *= np.exp(-(r + p) * h)
+                half = n // 2
+                z = rng.standard_normal(half)
+                z = np.concatenate((z, -z))
+                S = S * np.exp((r + p * eta - q - 0.5 * sigma**2) * h + sigma * math.sqrt(h) * z)
+                day += 1
+                tt = t + h
+                if soft_path:
+                    soft_mem[day % sw] = call_level(tt) <= S
+                if coco_path:
+                    coco_mem[day % cw] = coco_level <= S
+                    if tt >= next_quarter - 1e-12 and self.coco_days is not None:
+                        flag = coco_mem.sum(axis=0) >= self.coco_days[0]
+                        next_quarter += 0.25
+            disc[k] = df
+            if defaults:
+                dflt[k] = flows
+            record(k + 1)
+            # ex-dividend at t1: decisions above see the cum-dividend share
+            d = float(divs[k + 1])
+            if d > 0.0:
+                ex = np.maximum(S - d, 1e-12 * S)
+                if self.adjust_conversion_ratio:
+                    kappa = kappa * S / ex
+                S = ex
+
+        return _Paths(
+            terms, spots, kappas, disc, dflt, call_ok, call_count, coco_flag, soft_path, coco_path
+        )
+
+    def _backward(
+        self, bond: ConvertibleBond, paths: "_Paths", fits: list["_Fit"] | None
+    ) -> tuple[FloatArray, list["_Fit"]]:
+        """Backward induction; fits the regressions unless ``fits`` is given."""
+        terms = paths.terms
+        N = terms.n_steps
+        n = paths.spots.shape[1]
+        state = (paths.spots, paths.kappas, paths.call_ok, paths.coco_flag)
+        redeem = bond.redemption_amount + float(terms.coupon[N])
+        Y = np.full(n, redeem)
+        Y = self._exercise(bond, terms, N, Y, Y.copy(), *(a[N] for a in state))
+        new_fits: list[_Fit] = []
+        for k in range(N - 1, -1, -1):
+            Y = paths.disc[k] * Y + paths.dflt[k]
+            x = paths.kappas[k] * paths.spots[k] / bond.face
+            extra: list[FloatArray] = []
+            if paths.soft_path:
+                extra.append(paths.call_count[k])
+            if paths.coco_path:
+                extra.append(paths.coco_flag[k].astype(np.float64))
+            if fits is not None:
+                fit = fits[N - 1 - k]
+            elif k == 0 or np.ptp(x) < 1e-12:
+                fit = _Fit((), np.array([float(Y.mean())]))
+            else:
+                fit = _Fit.estimate(Y, x, extra)
+            new_fits.append(fit)
+            cont = fit.predict(x, extra)
+            Y = self._exercise(bond, terms, k, Y, cont, *(a[k] for a in state))
+            Y = Y + float(terms.coupon[k])
+        return Y, new_fits
+
+    def _exercise(
+        self,
+        bond: ConvertibleBond,
+        terms: ContractTerms,
+        k: int,
+        realised: FloatArray,
+        cont: FloatArray,
+        S: FloatArray,
+        kappa: FloatArray,
+        call_ok: BoolArray,
+        coco_ok: BoolArray,
+    ) -> FloatArray:
+        """Apply call, put and conversion at node ``k`` given the continuation estimate."""
+        t = float(terms.times[k])
+        cash = conversion_cash(bond, terms, k)
+        can_convert = bool(terms.can_convert[k])
+        conv = kappa * S + cash
+        out = realised.copy()
+        decided = np.zeros(S.shape, dtype=bool)
+
+        call = float(terms.call_price[k])
+        if np.isfinite(call):
+            extra = (
+                bond.make_whole.additional(t, S)
+                if bond.make_whole is not None and bond.make_whole.on_call
+                else 0.0
+            )
+            conv_call = (kappa + extra) * S + cash
+            payoff = np.maximum(call, conv_call) if can_convert else np.full(S.shape, call)
+            called = call_ok & (cont > payoff)
+            out = np.where(called, payoff, out)
+            decided |= called
+
+        put = float(terms.put_price[k])
+        best = cont.copy()
+        choice = np.zeros(S.shape, dtype=bool)
+        value = np.zeros(S.shape)
+        if np.isfinite(put):
+            better = put > best
+            value = np.where(better, put, value)
+            best = np.maximum(best, put)
+            choice |= better
+        if can_convert:
+            better = coco_ok & (conv > best)
+            value = np.where(better, conv, value)
+            choice |= better
+        choice &= ~decided
+        out = np.where(choice, value, out)
+        return out
+
+
+__all__ = ["DayCount", "MonteCarloPricer"]

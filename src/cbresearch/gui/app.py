@@ -25,6 +25,7 @@ from matplotlib.figure import Figure
 
 from cbresearch.gui.service import (
     GREEKS_INFO,
+    HAZARD_MODELS,
     PDE_MODELS,
     PRESETS,
     SINGLE_FACTOR_DISCOUNTING,
@@ -61,6 +62,7 @@ ENGINE = {
     Model.TF_TRINOMIAL: "Pelsser–Vorst tree (Δ, Γ, Θ) and central bumps",
     Model.TF_PDE: "PDE grid (Δ, Γ, Θ) and frozen-grid bumps",
     Model.HAZARD_PDE: "PDE grid (Δ, Γ, Θ) and frozen-grid bumps",
+    Model.MONTE_CARLO: "central bumps with common random numbers (slow: no profiles)",
 }
 
 
@@ -255,8 +257,12 @@ class PricerApp:
         self.basis_box = self._combo(
             model, 10, "recovery_basis", "Recovery basis", [b.value for b in RecoveryBasis]
         )
-        self._check(model, 11, "smoothing", "Smooth the last tree step", None)
-        self._check(model, 12, "profiles", "Greek profiles against S", None)
+        self._entry(model, 11, Field("n_paths", "Monte Carlo paths"))
+        self._check(model, 12, "trading_days", "MC: triggers on 20 of 30 trading days", None)
+        self._check(model, 13, "smoothing", "Smooth the last tree step", None)
+        self._check(model, 14, "profiles", "Greek profiles against S", None)
+        self.vars["n_paths"].set(str(ModelSpec().n_paths))
+        self.flags["trading_days"].set(True)
         self.flags["smoothing"].set(True)
         self.flags["profiles"].set(True)
         self.vars["n_steps"].set("1000")
@@ -272,7 +278,7 @@ class PricerApp:
         self.vars["recovery_basis"].set(defaults.recovery_basis.value)
 
         buttons = ttk.Frame(model)
-        buttons.grid(row=13, column=0, columnspan=3, sticky="ew", pady=(10, 0))
+        buttons.grid(row=15, column=0, columnspan=3, sticky="ew", pady=(10, 0))
         buttons.columnconfigure(0, weight=1)
         buttons.columnconfigure(1, weight=1)
         self.price_btn = ttk.Button(buttons, text="Price", command=self._on_price)
@@ -425,18 +431,26 @@ class PricerApp:
             n_space=self._int("n_space", "PDE space nodes") if model in PDE_MODELS else 800,
             n_time=self._int("n_time", "PDE time steps") if model in PDE_MODELS else 500,
             constraints=ConstraintMethod(self.vars["constraints"].get()),
+            n_paths=(
+                self._int("n_paths", "Monte Carlo paths") if model is Model.MONTE_CARLO else 20_000
+            ),
+            trading_days=self.flags["trading_days"].get(),
             **self._hazard_inputs(model),
         )
 
     def _hazard_inputs(self, model: Model) -> dict[str, Any]:
-        if model is not Model.HAZARD_PDE:
+        if model not in HAZARD_MODELS:
             return {}
         f = {x.key: x for x in HAZARD_FIELDS}
         return {
             "eta": self._num(f["eta"]),
             "recovery": self._num(f["recovery"]),
             "alpha": self._num(f["alpha"]),
-            "recovery_basis": RecoveryBasis(self.vars["recovery_basis"].get()),
+            "recovery_basis": (
+                RecoveryBasis.FACE  # the Monte Carlo pricer supports the face basis only
+                if model is Model.MONTE_CARLO
+                else RecoveryBasis(self.vars["recovery_basis"].get())
+            ),
         }
 
     def _on_clause_toggle(self) -> None:
@@ -453,7 +467,8 @@ class PricerApp:
             "n_steps": m in TREE_MODELS,
             "n_space": m in PDE_MODELS,
             "n_time": m in PDE_MODELS,
-            **{f.key: m is Model.HAZARD_PDE for f in HAZARD_FIELDS},
+            "n_paths": m is Model.MONTE_CARLO,
+            **{f.key: m in HAZARD_MODELS for f in HAZARD_FIELDS},
         }
         for key, enabled in on.items():
             self.entries[key].configure(state="normal" if enabled else "disabled")
@@ -463,6 +478,8 @@ class PricerApp:
         self.tf_box.configure(state="readonly" if m in TF_MODELS else "disabled")
         self.cons_box.configure(state="readonly" if m is Model.TF_PDE else "disabled")
         self.basis_box.configure(state="readonly" if m is Model.HAZARD_PDE else "disabled")
+        if m is Model.MONTE_CARLO:
+            self.flags["profiles"].set(False)  # 13 spots x 9 Monte Carlo prices: too slow
 
     # ------------------------------------------------------------------ actions
 

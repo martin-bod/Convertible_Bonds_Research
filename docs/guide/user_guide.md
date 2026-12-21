@@ -31,7 +31,7 @@ folder.
 | Use | Free-form tests, theoretical contracts | Real bonds of the library, comparison with the market |
 | Contract | Typed in (maturity, κ, coupon, call, put) | Loaded from `library/terms/<id>.json` |
 | Market | Typed in, or built-in examples | Yahoo + FRED snapshot, hand-set values, saved parameter sets |
-| Models, Greeks | All 8 models, Greeks and profiles against S | Same |
+| Models, Greeks | All 9 models (Monte Carlo: no profiles, Greeks by bumps), Greeks and profiles against S | Same |
 | Extra | — | Market price → rich/cheap, implied volatility, implied credit spread |
 
 Both share the same pricing back end, so a price in one is reproducible in the other.
@@ -47,7 +47,8 @@ Both share the same pricing back end, so a price in one is reproducible in the o
 2. **Valuation date** and **conversion mode**:
    - *Contingent* (default): before the free conversion date, conversion needs the
      share at or above the stock price trigger (130% or 150% of the conversion price),
-     applied instantaneously, not on 20 of 30 days. A called bond can always be
+     applied instantaneously, not on 20 of 30 days (the *Monte Carlo* model counts the
+     trading days, theory note 14). A called bond can always be
      converted. Theory note 12.
    - *Any time* ignores the contingent conversion conditions. It is slightly
      optimistic for the holder.
@@ -276,7 +277,7 @@ See [`library/README.md`](../../library/README.md). In short:
 
 | Limit | Effect | Planned |
 |---|---|---|
-| Contingent conversion trigger applied instantaneously | No 20-of-30-day averaging, no quarterly look-back, no parity condition | Path-dependent trigger (Monte Carlo) |
+| Triggers applied instantaneously (except in Monte Carlo) | The lattices and PDEs ignore the 20-of-30-day counts and the quarterly look-back; the Monte Carlo model counts them, with a regression bias of about 0.1–0.2 per 100 | Parity condition of the contingent conversion |
 | Flat vol in the pricers, flat rate and credit curves | The surface is read at one point (conversion price, horizon); no local or stochastic vol | Local vol in the PDE; rate and credit curves |
 | Discrete dividends repeated from the last 12 months; protection as "no dividend" | See § 8 | Forecasts from announcements; κ as a state variable |
 | Borrow cost from put-call parity, floored at 0 | Funding basis of the options mixed with b | IB API rate |

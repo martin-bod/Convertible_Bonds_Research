@@ -29,7 +29,7 @@ from cbresearch.pricing.tsiveriotis_fernandes import (
     TFTrinomialPricer,
 )
 
-FAST = {"n_steps": 200, "n_space": 200, "n_time": 100}
+FAST = {"n_steps": 200, "n_space": 200, "n_time": 100, "n_paths": 2000}
 
 
 def test_default_inputs_build_the_canonical_contract() -> None:

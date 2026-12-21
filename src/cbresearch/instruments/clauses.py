@@ -39,14 +39,20 @@ class ContingentConversion:
         Fraction of the conversion price (``1.3`` for 130%).
     until
         Time (years from the valuation date) from which conversion is free.
+    quarter_start
+        A calendar quarter boundary (years, may be negative). The Monte Carlo
+        pricer tests the condition over the last trading days of each quarter
+        ``quarter_start + k/4``; the other pricers ignore it.
     """
 
     trigger: float
     until: float
+    quarter_start: float = 0.0
 
     def __post_init__(self) -> None:
         require_positive("ContingentConversion.trigger", self.trigger)
         require_finite("ContingentConversion.until", self.until)
+        require_finite("ContingentConversion.quarter_start", self.quarter_start)
 
     def is_active(self, t: float) -> bool:
         """Whether the condition applies at ``t`` (strictly before ``until``)."""
@@ -54,7 +60,7 @@ class ContingentConversion:
 
     def rolled(self, dt: float) -> "ContingentConversion":
         """Shift by ``dt``."""
-        return ContingentConversion(self.trigger, self.until - dt)
+        return ContingentConversion(self.trigger, self.until - dt, self.quarter_start - dt)
 
 
 @dataclass(frozen=True, slots=True)

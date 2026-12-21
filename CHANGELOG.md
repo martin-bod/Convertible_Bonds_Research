@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- Least-squares Monte Carlo `cbresearch.pricing.monte_carlo.MonteCarloPricer`
+  (Longstaff–Schwartz under the hedge model, face recovery): daily paths, weekly decisions
+  on the event grid, regression on the parity with cubic and hinge terms, regressions
+  fitted on independent paths, antithetic draws and standard error. Path-dependent
+  clauses: soft call and contingent conversion on 20 of 30 trading days
+  (`ContingentConversion.quarter_start`, set by the library), full dividend protection by
+  conversion-ratio adjustment. GUI model *Monte Carlo* (paths, trading-day triggers;
+  Greeks by bumps with common random numbers). Theory note `docs/theory/14_monte_carlo.md`.
 - Discrete cash dividends `cbresearch.market.dividends` (`DividendSchedule`,
   `MarketData.dividends`): jump condition `V(S, t⁻) = V(S − D, t⁺)` in the TF and
   hedge-model PDEs (rights applied ex- and cum-dividend, ex-dates on the time grid);

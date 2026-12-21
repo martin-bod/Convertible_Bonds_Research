@@ -20,6 +20,7 @@ mathematical correctness, numerical stability, convergence and reproducibility.
 | # | Model | Module |
 |---|-------|--------|
 | 8 | AFV (2003) hedge model: Poisson default, share jump η, recovery R of the face or of the bond component, hazard rate p(S) = p0 (S/S_ref)^α | `cbresearch.pricing.credit` |
+| 8b | Least-squares Monte Carlo (Longstaff–Schwartz) under the hedge model: soft call and contingent conversion on 20 of 30 trading days, full dividend protection by conversion-ratio adjustment | `cbresearch.pricing.monte_carlo` |
 
 ## Hedging and calibration — Version 3
 
@@ -143,7 +144,7 @@ from, how to calibrate it and where it is saved.
 
 * [`docs/theory/`](docs/theory/index.md): one note per model (conventions, bond floor,
   Black–Scholes approximation, CRR, trinomial, Tsiveriotis–Fernandes, TF PDE, Greeks,
-  convergence, AFV hedge model, delta hedging, calibration, contract clauses, discrete dividends).
+  convergence, AFV hedge model, delta hedging, calibration, contract clauses, discrete dividends, Monte Carlo).
 * `notebooks/00_introduction/00_model_comparison.ipynb`: all models side by side, and why their
   prices differ (contract features, credit treatment, numerical error).
 * `notebooks/01_*` to `notebooks/06_*`, `notebooks/08_credit_models/` and

@@ -31,7 +31,7 @@ def test_contingent_conversion_is_active_before_until() -> None:
     assert coco.is_active(1.999)
     assert not coco.is_active(2.0)
     assert not coco.is_active(3.0)
-    assert coco.rolled(0.5) == ContingentConversion(1.3, 1.5)
+    assert coco.rolled(0.5) == ContingentConversion(1.3, 1.5, -0.5)
 
 
 def test_contingent_conversion_rejects_bad_trigger() -> None:
@@ -97,7 +97,7 @@ def test_bond_conversion_trigger_and_call_ratio() -> None:
     assert terms.conversion_trigger[-1] == 0.0
 
     rolled = bond.rolled(1.0)
-    assert rolled.contingent_conversion == ContingentConversion(1.3, 1.0)
+    assert rolled.contingent_conversion == ContingentConversion(1.3, 1.0, -1.0)
     assert rolled.make_whole is not None
     assert rolled.make_whole.times == (-1.0, 1.0)
     assert bond.with_european_conversion().contingent_conversion is None
