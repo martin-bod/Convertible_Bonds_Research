@@ -14,8 +14,8 @@
   },
   "rate": 0.02950487891801856,
   "rating": "A",
-  "credit_spread": 0.008,
-  "credit_source": "FRED BAMLC0A3CA (2026-12-10), US-dollar index used as a proxy",
+  "credit_spread": 0.006697671128715672,
+  "credit_source": "FRED BAMLC0A3CA (2026-12-10), shaped by the ICE BofA US Corporate maturity indices, US-dollar indices used as a proxy",
   "option_expiry": null,
   "options": [],
   "currency": "EUR",
@@ -194,6 +194,32 @@
     [
       30.0,
       0.035687197105829356
+    ]
+  ],
+  "credit_curve": [
+    [
+      2.0,
+      0.005525773195876289
+    ],
+    [
+      4.0,
+      0.0070927835051546395
+    ],
+    [
+      6.0,
+      0.008329896907216494
+    ],
+    [
+      8.5,
+      0.00956701030927835
+    ],
+    [
+      12.5,
+      0.00956701030927835
+    ],
+    [
+      20.0,
+      0.009402061855670102
     ]
   ]
 }

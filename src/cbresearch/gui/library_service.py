@@ -26,6 +26,7 @@ from cbresearch.instruments.library import (
 )
 from cbresearch.instruments.schedule import year_fraction
 from cbresearch.market import MarketData
+from cbresearch.market.curves import TermStructure
 from cbresearch.market.dividends import DividendSchedule
 from cbresearch.market.yahoo import MarketSnapshot, VolChoice, fetch_snapshot, snapshot_path
 
@@ -48,8 +49,10 @@ DIVIDEND_MODES: dict[str, str] = {
 }
 RATE_MODES: dict[str, str] = {
     "Flat (zero rate at maturity)": "flat",
-    "Risk-free curve (snapshot)": "curve",
+    "Curves (snapshot: risk-free and credit)": "curve",
 }
+RATE_MODE_ALIASES = {"Risk-free curve (snapshot)": "Curves (snapshot: risk-free and credit)"}
+"""Labels of :data:`RATE_MODES` saved by earlier versions."""
 CONVERSION_MODES: dict[str, ConversionMode] = {
     "Contingent (stock price trigger until the free period)": "contingent",
     "Any time (contingent conditions ignored)": "anytime",
@@ -170,9 +173,9 @@ def saved_snapshots(bond_id: str, folder: Path = MARKET_DATA) -> list[Path]:
 def download_snapshot(terms: TermSheet, folder: Path = MARKET_DATA) -> tuple[MarketSnapshot, Path]:
     """Download today's market data for ``terms`` (Yahoo, FRED, ECB) and save it.
 
-    FRED refuses some automated requests (HTTP 403): the credit spread of the latest
-    saved snapshot is then carried over, and ``credit_source`` says so. Without a
-    saved snapshot the error is raised.
+    FRED refuses some automated requests (HTTP 403): the credit spread and curve of
+    the latest saved snapshot are then carried over, and ``credit_source`` says so.
+    Without a saved snapshot the error is raised.
     """
     rating = terms.raw.get("credit_rating")
     try:
@@ -194,7 +197,7 @@ def download_snapshot(terms: TermSheet, folder: Path = MARKET_DATA) -> tuple[Mar
         )
         base = old.credit_source.split(", carried")[0]  # no chain of carry-overs
         source = f"{base}, carried over from the {old.as_of} snapshot (FRED refused)"
-        snap = replace(snap, credit_source=source)
+        snap = replace(snap, credit_source=source, credit_curve=old.credit_curve)
     return snap, snap.save(snapshot_path(terms.id, snap.as_of, folder))
 
 
@@ -299,11 +302,18 @@ def curve_market(
     The curve is shifted in parallel so that its zero rate at the bond ``maturity``
     (years from ``valuation_date``) is the form's rate ``market.rate``: the flat and
     curve modes then agree at maturity, and editing the rate shifts the curve.
-    The credit spread stays flat.
+    The snapshot's credit curve, when it has one, is attached the same way: shifted
+    to the form's credit spread at maturity (else the spread stays flat).
     """
-    curve = snap.rate_curve().rolled(year_fraction(snap.valuation_date, valuation_date))
+    dt = year_fraction(snap.valuation_date, valuation_date)
+    curve = snap.rate_curve().rolled(dt)
     curve = curve.shifted(market.rate - curve.zero_rate(maturity))
-    return market.with_curves(curve, market.credit_curve, horizon=maturity)
+    credit: TermStructure | None = market.credit_curve
+    spreads = snap.spread_curve()
+    if spreads is not None:
+        spreads = spreads.rolled(dt)
+        credit = spreads.shifted(market.credit_spread - spreads.zero_rate(maturity))
+    return market.with_curves(curve, credit, horizon=maturity)
 
 
 def market_inputs(
@@ -360,6 +370,14 @@ def curve_text(snap: MarketSnapshot) -> str:
     return ", ".join(f"{t:g}y {z:.2%}" for t, z in points)
 
 
+def credit_curve_text(snap: MarketSnapshot) -> str:
+    """Spreads of the snapshot's credit curve at its pillars, for display."""
+    c = snap.spread_curve()
+    if c is None:
+        return f"not in this snapshot: flat {snap.credit_spread:.2%}"
+    return ", ".join(f"{t:g}y {z:.2%}" for t, z in zip(c.times, c.rates, strict=True))
+
+
 def snapshot_rows(snap: MarketSnapshot, terms: TermSheet) -> list[tuple[str, str]]:
     """Where the market data comes from, for display."""
     kc = terms.conversion_price
@@ -371,6 +389,7 @@ def snapshot_rows(snap: MarketSnapshot, terms: TermSheet) -> list[tuple[str, str
         ("Rate source", snap.rate_source),
         ("Risk-free curve", curve_text(snap)),
         ("Credit source", snap.credit_source),
+        ("Credit curve", credit_curve_text(snap)),
         ("Trailing dividend yield", f"{snap.dividend_yield:.2%}"),
         ("Dividend protection", terms.dividend_protection),
     ]
@@ -497,6 +516,7 @@ __all__ = [
     "DIVIDEND_MODES",
     "MARKET_DATA",
     "RATE_MODES",
+    "RATE_MODE_ALIASES",
     "VERIFY_TARGETS",
     "VOL_CHOICES",
     "Comparison",
@@ -507,6 +527,7 @@ __all__ = [
     "bond_horizon",
     "calibrate",
     "compare",
+    "credit_curve_text",
     "curve_market",
     "curve_text",
     "discrete_dividends",

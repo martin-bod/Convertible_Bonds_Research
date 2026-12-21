@@ -113,19 +113,32 @@ in favour of the curves.
   - **Effect.** On the snapshots of 2026-12-11, the old interpolation between 3 months
     and 5 years missed the hump of the curve around 2–3 years. The rate at the
     maturity of AMZN and MSTR (about 3 years) rose by 17–18 bp.
-- **Credit.** No free source gives a spread curve per issuer. FRED gives one OAS
-  per rating bucket, and FRED is unreachable from here anyway. The credit curve is
-  therefore available in the library (`credit_curve=ZeroCurve(...)`) but not filled
-  from data. It is a natural input for a CDS curve or a curve of the issuer's
-  straight bonds.
+- **Credit.** No free source gives a spread curve per issuer, so the snapshot
+  builds one for the issuer's **rating bucket** from FRED (`fred_credit_curve`):
+  - *level*: the ICE BofA option-adjusted spread of the bucket, all maturities
+    ($L_r$);
+  - *shape*: the six ICE BofA US Corporate maturity indices $b(t)$ (1–3, 3–5, 5–7,
+    7–10, 10–15 and 15+ years, placed at 2, 4, 6, 8.5, 12.5 and 20 years), relative
+    to the investment-grade index $L$;
+  - investment grade: $s_r(t) = L_r\,b(t)/L$ (spreads move in proportion across
+    ratings);
+  - high yield: $s_r(t) = \max(L_r + b(t) - L, 0)$. Their curves are flat or
+    inverted, so a proportional slope would overstate them.
+
+  The pillars are used as zero spreads (an OAS is close to a zero spread for a
+  bullet bond), and `credit_spread` is the curve's zero spread at the bond maturity.
+  This is still a rating proxy: a CDS curve or a curve of the issuer's straight
+  bonds would replace it as is (`credit_curve=ZeroCurve(...)`).
+  `scripts/refresh_credit_curves.py` adds the curve of their date to saved
+  snapshots.
 - **GUI (Arb window).** The *Rates* menu has two choices:
   - *Flat (zero rate at maturity)*: the previous behaviour;
-  - *Risk-free curve (snapshot)*: the snapshot curve, rolled to the valuation date and
-    shifted in parallel so that its zero rate at the bond maturity equals the form's
-    rate. The two modes then agree at maturity, and editing the rate moves the whole
-    curve.
-
-  The credit spread stays flat in the GUI.
+  - *Curves (snapshot: risk-free and credit)*: the snapshot curve, rolled to the
+    valuation date and shifted in parallel so that its zero rate at the bond maturity
+    equals the form's rate. The two modes then agree at maturity, and editing the rate
+    moves the whole curve. The snapshot's credit curve is attached the same way,
+    shifted to the form's credit spread (flat for the snapshots without one). The
+    implied credit spread then moves the whole credit curve in parallel.
 
 ## Size of the effect
 

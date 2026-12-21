@@ -6,6 +6,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- Credit spread curves from data. `fetch_snapshot` builds a curve for the rating bucket
+  from FRED (`fred_credit_curve`, `credit_term_structure`). Its level is the bucket's
+  ICE BofA OAS. Its shape comes from the six ICE BofA US Corporate maturity indices
+  (1–3, 3–5, 5–7, 7–10, 10–15, 15+ years): the curve is scaled to the bucket for
+  investment grade and keeps the absolute slope for high yield. `credit_spread` is now
+  the curve's zero spread at the bond maturity, no longer the all-maturity OAS.
+  `MarketSnapshot.credit_curve`, `spread_curve`, `with_credit_curve`; `fred_latest`
+  reads a past date; new `CCC` bucket. CB Pricer Arb: the *Rates* menu choice is now
+  *Curves (snapshot: risk-free and credit)*. It attaches the credit curve too, shifted
+  so that its spread at maturity is the form's value; parameter sets saved with the old
+  label still load. The snapshot details show the curve. A FRED refusal carries the
+  previous curve over. `scripts/refresh_credit_curves.py` adds the curve of their date
+  to saved snapshots; the ten snapshots of the repository now carry it (on 2026-12-21,
+  the AA bucket runs from 0.50% at 2 years to 0.82% at 8.5 years).
 - Hedging scenarios. *Hedging* tab: **share drift** (real-world expected return, blank
   for the risk-neutral `r − q − b`), **implied vol shock** (vol points) at a **shock
   date** (blank: mid-horizon) and **realised vol after** the shock. On the shock date

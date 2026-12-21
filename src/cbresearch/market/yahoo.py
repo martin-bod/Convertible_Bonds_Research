@@ -13,8 +13,11 @@
   ``EUR``. If they cannot be downloaded: the Yahoo Treasury yields ``^IRX``, ``^FVX``,
   ``^TNX`` (USD) or seven tenors of the ECB curve (EUR). ``rate`` is the zero rate at
   the bond maturity.
-* **Credit** (FRED, no API key): ICE BofA US Corporate option-adjusted spread
-  of the issuer's rating bucket.
+* **Credit** (FRED, no API key): a spread curve for the issuer's rating bucket
+  (:func:`credit_term_structure`). Its level is the ICE BofA US option-adjusted
+  spread of the bucket, its shape that of the six ICE BofA US Corporate maturity
+  indices (1–3 to 15+ years). ``credit_spread`` is its zero spread at the bond
+  maturity.
 
 :func:`fetch_snapshot` needs network access and the optional dependency
 ``yfinance`` (``pip install -e ".[market]"``). The resulting
@@ -60,8 +63,25 @@ FRED_OAS = {
     "BBB": "BAMLC0A4CBBB",
     "BB": "BAMLH0A1HYBB",
     "B": "BAMLH0A2HYB",
+    "CCC": "BAMLH0A3HYC",
 }
 """FRED series of the ICE BofA US option-adjusted spread, by rating bucket."""
+
+FRED_OAS_ALL = "BAMLC0A0CM"
+"""ICE BofA US Corporate (investment grade, all maturities) option-adjusted spread."""
+
+FRED_OAS_TENORS = {
+    "BAMLC1A0C13Y": 2.0,
+    "BAMLC2A0C35Y": 4.0,
+    "BAMLC3A0C57Y": 6.0,
+    "BAMLC4A0C710Y": 8.5,
+    "BAMLC7A0C1015Y": 12.5,
+    "BAMLC8A0C15PY": 20.0,
+}
+"""ICE BofA US Corporate maturity indices and the tenor (years) each one stands for:
+the middle of its bucket, 20 years for 15+."""
+
+INVESTMENT_GRADE = frozenset({"AAA", "AA", "A", "BBB"})
 
 VolChoice = Literal["surface", "conversion", "atm", "historical"]
 
@@ -119,6 +139,13 @@ class MarketSnapshot:
     """``(years, continuous zero rate)`` of the official risk-free curve (empty in
     snapshots saved before the official curves: :meth:`rate_curve` then uses
     ``treasury_yields``)."""
+    credit_curve: list[tuple[float, float]] = field(default_factory=list)
+    """``(years, spread)`` of the credit spread curve (:func:`credit_term_structure`;
+    empty in snapshots saved before it, or with a typed spread)."""
+
+    def spread_curve(self) -> ZeroCurve | None:
+        """Credit spread curve, used as zero spreads (``None`` if not in the snapshot)."""
+        return ZeroCurve.from_pairs(self.credit_curve) if self.credit_curve else None
 
     def projected_dividends(self, until: date) -> DividendSchedule:
         """Cash dividends going ex after ``as_of`` and up to ``until`` (years from ``as_of``).
@@ -303,6 +330,7 @@ class MarketSnapshot:
         raw["puts"] = [OptionQuote(**o) for o in raw.get("puts", [])]
         raw["dividend_history"] = [(str(d), float(a)) for d, a in raw.get("dividend_history", [])]
         raw["zero_curve"] = [(float(t), float(z)) for t, z in raw.get("zero_curve", [])]
+        raw["credit_curve"] = [(float(t), float(z)) for t, z in raw.get("credit_curve", [])]
         return cls(**raw)
 
     def with_official_curve(self, maturity_date: date) -> "MarketSnapshot":
@@ -317,6 +345,26 @@ class MarketSnapshot:
             zero_curve=list(zip(curve.times, curve.rates, strict=True)),
             rate=curve.zero_rate(year_fraction(self.valuation_date, maturity_date)),
             rate_source=source,
+        )
+
+    def with_credit_curve(self, maturity_date: date) -> "MarketSnapshot":
+        """Copy with the FRED credit curve of the snapshot date (:func:`fred_credit_curve`).
+
+        ``credit_spread`` becomes its zero spread at maturity. Used to upgrade
+        snapshots saved before the credit curves; needs a ``rating``.
+        """
+        if self.rating is None:
+            raise ValidationError("the snapshot has no rating bucket")
+        curve, source = fred_credit_curve(self.rating, self.valuation_date)
+        if self.currency != "USD":
+            source += ", US-dollar indices used as a proxy"
+        return replace(
+            self,
+            credit_curve=curve,
+            credit_spread=ZeroCurve.from_pairs(curve).zero_rate(
+                year_fraction(self.valuation_date, maturity_date)
+            ),
+            credit_source=source,
         )
 
 
@@ -431,15 +479,55 @@ def official_curve(currency: str, on: date) -> tuple[ZeroCurve, dict[str, float]
     raise ValidationError(f"no risk-free curve for currency {currency!r}")
 
 
-def fred_latest(series: str) -> tuple[str, float]:
-    """Latest ``(date, value)`` of a FRED series, from its public CSV."""
+def fred_latest(series: str, on: date | None = None) -> tuple[str, float]:
+    """Latest ``(date, value)`` of a FRED series on or before ``on``, from its public CSV.
+
+    ``on=None`` reads the latest value.
+    """
     url = f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={series}"
     with urllib.request.urlopen(url, timeout=30, context=_ssl_context()) as response:
         rows = list(csv.reader(io.StringIO(response.read().decode())))
+    last = None if on is None else on.isoformat()
     for day, value in reversed(rows[1:]):
-        if value not in ("", "."):
+        if value not in ("", ".") and (last is None or day <= last):
             return day, float(value)
     raise ValidationError(f"no value in FRED series {series}")
+
+
+def credit_term_structure(
+    rating: str, level: float, market_level: float, buckets: dict[float, float]
+) -> list[tuple[float, float]]:
+    """Credit spread curve ``(years, spread)`` of a rating bucket.
+
+    ``level`` is the bucket's option-adjusted spread (all maturities),
+    ``market_level`` that of the investment-grade index and ``buckets`` the spreads
+    of its maturity indices by tenor. The investment-grade curve is scaled to the
+    bucket, ``s(t) = level · b(t) / market_level`` (spreads move in proportion
+    across ratings); high yield gets the same slope in absolute terms,
+    ``s(t) = max(level + b(t) − market_level, 0)``: its curves are flat or
+    inverted, so a proportional slope would overstate them.
+    """
+    if rating not in FRED_OAS:
+        raise ValidationError(f"unknown rating bucket {rating!r}")
+    if not market_level > 0.0 or not buckets:
+        raise ValidationError("the market spread level and the buckets are required")
+    if rating in INVESTMENT_GRADE:
+        return [(t, level * b / market_level) for t, b in sorted(buckets.items())]
+    return [(t, max(level + b - market_level, 0.0)) for t, b in sorted(buckets.items())]
+
+
+def fred_credit_curve(rating: str, on: date | None = None) -> tuple[list[tuple[float, float]], str]:
+    """Credit curve of ``rating`` from FRED on (or just before) ``on``, and its source.
+
+    Reads the bucket's OAS, the investment-grade OAS and the six maturity indices
+    (:data:`FRED_OAS_TENORS`), in decimals, then :func:`credit_term_structure`.
+    """
+    series = FRED_OAS[rating]
+    day, level = fred_latest(series, on)
+    _, market = fred_latest(FRED_OAS_ALL, on)
+    buckets = {t: fred_latest(code, on)[1] / 100.0 for code, t in FRED_OAS_TENORS.items()}
+    curve = credit_term_structure(rating, level / 100.0, market / 100.0, buckets)
+    return curve, f"FRED {series} ({day}), shaped by the ICE BofA US Corporate maturity indices"
 
 
 # --------------------------------------------------------------------------- fetch
@@ -459,8 +547,9 @@ def fetch_snapshot(
     """Download today's market inputs for ``ticker`` and a bond maturing on ``maturity_date``.
 
     The risk-free rate comes from US Treasuries (``USD``) or the ECB AAA curve
-    (``EUR``). The credit spread is ``credit_spread`` if given, else the FRED OAS
-    of ``rating`` (US-dollar indices, a proxy for other currencies). Options are
+    (``EUR``). The credit spread is ``credit_spread`` if given (flat), else the zero
+    spread at maturity of the FRED credit curve of ``rating``
+    (:func:`fred_credit_curve`; US-dollar indices, a proxy for other currencies). Options are
     taken on up to ``max_expiries`` listed expiries between ``min_days`` days and the
     bond maturity (always including the longest), calls and puts, for strikes in
     ``strike_range × spot``; without options the implied vols fall back to the
@@ -503,12 +592,12 @@ def fetch_snapshot(
         yields, rate, rate_source = _fallback_rate(yf, currency, maturity)
         zero_curve = []
 
+    credit_curve: list[tuple[float, float]] = []
     if credit_spread is not None:
         spread, source = credit_spread, "user input"
     elif rating is not None:
-        series = FRED_OAS[rating]
-        day, value = fred_latest(series)
-        spread, source = value / 100.0, f"FRED {series} ({day})"
+        credit_curve, source = fred_credit_curve(rating)
+        spread = ZeroCurve.from_pairs(credit_curve).zero_rate(maturity)
         if currency != "USD":
             source += ", US-dollar index used as a proxy"
     else:
@@ -554,6 +643,7 @@ def fetch_snapshot(
         puts=puts,
         dividend_history=dividend_history,
         zero_curve=zero_curve,
+        credit_curve=credit_curve,
     )
 
 
@@ -573,12 +663,17 @@ def snapshot_path(bond_id: str, as_of: str, root: Path) -> Path:
 __all__ = [
     "ECB_TENORS",
     "FRED_OAS",
+    "FRED_OAS_ALL",
+    "FRED_OAS_TENORS",
+    "INVESTMENT_GRADE",
     "TREASURIES",
     "MarketSnapshot",
     "OptionQuote",
     "continuous_from_bond_equivalent",
+    "credit_term_structure",
     "ecb_curve",
     "fetch_snapshot",
+    "fred_credit_curve",
     "fred_latest",
     "interpolate_rate",
     "official_curve",

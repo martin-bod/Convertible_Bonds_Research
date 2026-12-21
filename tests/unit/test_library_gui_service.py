@@ -186,7 +186,11 @@ def test_download_carries_the_spread_over_when_fred_refuses(
 
     terms = load_terms(BOND)
     old = dataclasses.replace(
-        _snapshot(), as_of="2026-12-10", credit_spread=0.0123, credit_source="FRED X (2026-12-09)"
+        _snapshot(),
+        as_of="2026-12-10",
+        credit_spread=0.0123,
+        credit_source="FRED X (2026-12-09)",
+        credit_curve=[(2.0, 0.01), (8.5, 0.014)],
     )
     old.save(ls.snapshot_path(BOND, old.as_of, tmp_path))
     calls: list[float | None] = []
@@ -204,6 +208,7 @@ def test_download_carries_the_spread_over_when_fred_refuses(
     snap, path = ls.download_snapshot(terms, tmp_path)
     assert calls == [None, 0.0123]
     assert snap.credit_spread == 0.0123
+    assert snap.credit_curve == [(2.0, 0.01), (8.5, 0.014)]
     assert path.exists()
     assert snap.credit_source == (
         "FRED X (2026-12-09), carried over from the 2026-12-10 snapshot (FRED refused)"

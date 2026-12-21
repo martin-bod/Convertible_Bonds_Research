@@ -20,6 +20,7 @@ from cbresearch.gui.app import INK_2, MARKET_FIELDS, Field, InputError, PricerAp
 from cbresearch.gui.library_service import (
     CONVERSION_MODES,
     DIVIDEND_MODES,
+    RATE_MODE_ALIASES,
     RATE_MODES,
     VOL_CHOICES,
     Comparison,
@@ -320,7 +321,7 @@ class ArbApp(PricerApp):
         if self.snapshot is not None and uses_rate_curve(
             self.snapshot, self.vars["rate_mode"].get()
         ):
-            # the snapshot's risk-free curve, shifted to the form's rate at maturity
+            # the snapshot's risk-free and credit curves, shifted to the form's rate and spread
             market = curve_market(market, self.snapshot, bond.maturity, day)
         if self.snapshot is not None and uses_local_vol(
             self.snapshot, self.vars["vol_choice"].get()
@@ -445,8 +446,9 @@ class ArbApp(PricerApp):
             self.vars["vol_choice"].set(params.vol_choice)
         if params.dividend_mode in DIVIDEND_MODES:
             self.vars["dividend_mode"].set(params.dividend_mode)
-        if params.rate_mode in RATE_MODES:
-            self.vars["rate_mode"].set(params.rate_mode)
+        rate_mode = RATE_MODE_ALIASES.get(params.rate_mode, params.rate_mode)
+        if rate_mode in RATE_MODES:
+            self.vars["rate_mode"].set(rate_mode)
         self.vars["note"].set(params.note)
         self._apply_model(params.model)
         self._refresh_verify()

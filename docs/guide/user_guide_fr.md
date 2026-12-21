@@ -51,8 +51,8 @@ Installation des dépendances optionnelles : `pip install -e ".[gui,market]"`.
 3. **Données de marché** (colonne 2) :
    - choisis un **snapshot** enregistré, ou clique sur **Download today** pour télécharger
      les données Yahoo + FRED, qui sont enregistrées dans `data/market/`. Si FRED refuse
-     la requête, le spread de crédit du dernier snapshot est repris, et sa source le
-     signale. Pour rafraîchir toutes les obligations d'un coup :
+     la requête, le spread et la courbe de crédit du dernier snapshot sont repris, et sa
+     source le signale. Pour rafraîchir toutes les obligations d'un coup :
      `python scripts/refresh_snapshots.py` ;
    - choisis la **volatilité** : surface calibrée au prix de conversion et à l'horizon de
      l'obligation (recommandé, par défaut), implicite au prix de conversion ou ATM sur
@@ -62,11 +62,11 @@ Installation des dépendances optionnelles : `pip install -e ".[gui,market]"`.
      Market des résultats indique). Le σ de la colonne 3 reste la surface au prix de
      conversion ; le modifier translate toute la surface de vol locale. Note théorique 16 ;
    - choisis les **taux** : *Flat* (un seul taux, le taux zéro à l'échéance : le
-     comportement d'avant, par défaut) ou *Risk-free curve* (la courbe Treasury ou BCE du
+     comportement d'avant, par défaut) ou *Curves* (la courbe Treasury ou BCE du
      snapshot, décalée à la date de valorisation et translatée pour que son taux zéro à
      l'échéance soit le taux de la colonne 3 ; les pricers utilisent alors le taux forward
-     de chaque pas de temps). Le spread de crédit reste plat. Enregistré dans les jeux de
-     paramètres. Note théorique 15.
+     de chaque pas de temps ; la courbe de crédit du snapshot de même, translatée au
+     spread de la colonne 3). Enregistré dans les jeux de paramètres. Note théorique 15.
 4. **Marché** (colonne 3) : les champs remplis par le snapshot restent modifiables.
    Le **coût d'emprunt b** est rempli avec l'estimation tirée de la parité put-call quand
    le snapshot contient des puts (snapshots téléchargés depuis la version calibration),
@@ -106,9 +106,9 @@ couvreur est `dS/S = (r − q − b) dt + σ dW`. Avec le hedge model, l'action 
 |---|---|---|---|---|
 | **Spot S** | Valeur de conversion κS | Yahoo (clôture) | Idem, ou prix du jour saisi | snapshot, jeu |
 | **Volatilité σ** | Valeur de l'option de conversion. Paramètre dominant. | **Surface calibrée** (calls et puts, jusqu'à 6 échéances avant la maturité de la CB, vols implicites américaines) lue au **prix de conversion** et à l'**horizon** de la CB (premier put, sinon maturité ; plate au-delà de la dernière échéance). Pas d'options Yahoo sur les actions européennes : vol historique | Vol historique (souvent sous-estimée pour la CB), vol d'émetteurs comparables, ou **vol implicite tirée du prix de la CB** | snapshot, jeu |
-| **Taux sans risque r** | Actualisation, tendance de l'action | USD : courbe officielle des taux au pair du Trésor américain (1 mois à 30 ans, convertie en taux zéro par bootstrap) ; EUR : courbe AAA Svensson de la BCE (1 mois à 30 ans) ; taux zéro à l'échéance. Repli si injoignable : Treasuries Yahoo (13 semaines, 5, 10 ans) ou 7 échéances BCE. Avec *Rates = Risk-free curve*, toute la courbe est utilisée, décalée pour que son taux zéro à l'échéance soit la valeur saisie ici | Idem | snapshot, jeu |
+| **Taux sans risque r** | Actualisation, tendance de l'action | USD : courbe officielle des taux au pair du Trésor américain (1 mois à 30 ans, convertie en taux zéro par bootstrap) ; EUR : courbe AAA Svensson de la BCE (1 mois à 30 ans) ; taux zéro à l'échéance. Repli si injoignable : Treasuries Yahoo (13 semaines, 5, 10 ans) ou 7 échéances BCE. Avec *Rates = Curves*, toute la courbe est utilisée, décalée pour que son taux zéro à l'échéance soit la valeur saisie ici | Idem | snapshot, jeu |
 | **Rendement du dividende q** | Tendance r − q − b | Dividendes des 12 derniers mois / spot | Idem, corrigé des annonces | snapshot, jeu |
-| **Spread de crédit r_c** | Plancher obligataire, partie cash du TF, intensité de défaut p0 = r_c/(1 − R) | Indice FRED ICE BofA OAS de la catégorie de notation | Obligations classiques de l'émetteur (TRACE), CDS, notation + ajustement, ou **spread implicite tiré du prix de la CB** | snapshot, jeu |
+| **Spread de crédit r_c** | Plancher obligataire, partie cash du TF, intensité de défaut p0 = r_c/(1 − R) | Courbe de la catégorie de notation tirée de FRED : OAS ICE BofA de la catégorie, mis en forme par les six indices par maturité ; spread zéro à l'échéance. Avec *Rates = Curves*, toute la courbe, translatée à la valeur saisie ici | Obligations classiques de l'émetteur (TRACE), CDS, notation + ajustement, ou **spread implicite tiré du prix de la CB** | snapshot, jeu |
 | **Coût d'emprunt b** | Tendance r − q − b, comme un dividende supplémentaire. N'affecte pas le plancher. | **Parité put-call** de l'échéance la plus longue avec des puts : `b = max(y − q, 0)` (§ 4.1) | Prime broker ou IB : souvent 2 à 20 %, **décisif** | snapshot (estimation), jeu |
 | **Prix de marché** | Comparaison seulement | TRACE, broker | Idem | jeu |
 
@@ -324,7 +324,7 @@ Voir [`library/README.md`](../../library/README.md) (en anglais). En résumé :
 2. Copier `library/terms/AMZN_0.75_2030.json` et le remplir. Renseigner `rank`
    (séniorité, qui sert à fixer R), `currency` (USD ou EUR), `dividend_protection`, les `calls` /
    `puts` (voir `library/README.md`) et `credit_rating` (catégorie FRED : AAA, AA, A, BBB,
-   BB, B). Lister ce qui reste à vérifier dans `to_verify`.
+   BB, B, CCC). Lister ce qui reste à vérifier dans `to_verify`.
 3. `export SEC_USER_AGENT="Prénom Nom email"` puis `python scripts/fetch_edgar.py <id>`.
 4. Ouvrir CB Pricer Arb : l'obligation apparaît dans le menu. Faire *Download today*,
    régler les paramètres, puis *Save as…*.
@@ -337,7 +337,7 @@ Voir [`library/README.md`](../../library/README.md) (en anglais). En résumé :
 |---|---|---|
 | Déclencheurs appliqués instantanément (sauf en Monte Carlo) | Arbres et PDE ignorent le décompte sur 20 jours sur 30 et le décalage trimestriel ; le modèle Monte Carlo les compte, avec un biais de régression d'environ 0,1 à 0,2 pour 100 | Condition de parité de la conversion contingente |
 | Vol locale, pas de vol stochastique | Une seule échéance exploitable par snapshot : le long terme est extrapolé ; le smile forward s'aplatit (soft call) ; arbres et formules fermées gardent un σ plat | Vol stochastique (Heston) ; calibration jointe avec l'intensité de défaut |
-| Taux déterministes ; courbe de crédit non alimentée par les données | Courbe sans risque tirée des emprunts d'État (Trésor, BCE AAA), pas des swaps OIS (SOFR, €STR) ; spread de crédit plat dans la GUI (courbes de crédit via la bibliothèque) ; pas de corrélation taux–action | Courbes de spread CDS ou d'obligations classiques ; modèle de taux court |
+| Taux déterministes ; courbe de crédit par catégorie de notation | Courbe sans risque tirée des emprunts d'État (Trésor, BCE AAA), pas des swaps OIS (SOFR, €STR) ; courbe de crédit de la catégorie de notation (indices en dollars, aussi pour les émetteurs en euros), pas de l'émetteur ; pas de corrélation taux–action | Courbes de spread CDS ou d'obligations classiques ; modèle de taux court |
 | Dividendes discrets répétés à partir des 12 derniers mois ; protection valorisée comme « pas de dividende » | Voir § 7 | Prévisions à partir des annonces ; κ comme variable d'état |
 | Coût d'emprunt par la parité put-call, plancher à 0 | Le financement des options se mélange à b | Taux IB via l'API |
 | Pas de prix de marché automatique | Saisie manuelle | TRACE |

@@ -22,8 +22,8 @@
   },
   "rate": 0.047889077811659124,
   "rating": "A",
-  "credit_spread": 0.008,
-  "credit_source": "FRED BAMLC0A3CA (2026-12-10), carried over from the 2026-12-11 snapshot (FRED refused)",
+  "credit_spread": 0.008232659990650298,
+  "credit_source": "FRED BAMLC0A3CA (2026-12-18), shaped by the ICE BofA US Corporate maturity indices",
   "option_expiry": "2029-01-19",
   "options": [
     {
@@ -2037,6 +2037,32 @@
     [
       30.0,
       0.05393145823068566
+    ]
+  ],
+  "credit_curve": [
+    [
+      2.0,
+      0.005773195876288659
+    ],
+    [
+      4.0,
+      0.007257731958762887
+    ],
+    [
+      6.0,
+      0.008329896907216494
+    ],
+    [
+      8.5,
+      0.009484536082474227
+    ],
+    [
+      12.5,
+      0.009402061855670102
+    ],
+    [
+      20.0,
+      0.009237113402061856
     ]
   ]
 }

@@ -60,8 +60,8 @@ Both share the same pricing back end, so a price in one is reproducible in the o
      makes the call a make-whole event (Strategy 2030B).
 3. **Market data** (column 2):
    - pick a saved **snapshot**, or press **Download today** (Yahoo + FRED; saved in
-     `data/market/`; if FRED refuses the request, the credit spread of the latest
-     snapshot is carried over and its source says so). To refresh every bond at once:
+     `data/market/`; if FRED refuses the request, the credit spread and curve of the
+     latest snapshot are carried over and its source says so). To refresh every bond at once:
      `python scripts/refresh_snapshots.py`;
    - pick the **volatility**: calibrated surface at the conversion price and the bond's
      horizon (recommended, default), implied at the conversion price or at the money on
@@ -72,10 +72,11 @@ Both share the same pricing back end, so a price in one is reproducible in the o
      conversion price; editing it shifts the whole local volatility surface. Theory
      note 16;
    - pick the **rates**: *Flat* (one rate, the zero rate at maturity: the previous
-     behaviour, default) or *Risk-free curve* (the snapshot's Treasury or ECB curve,
-     rolled to the valuation date and shifted so that its zero rate at maturity is the
-     rate of column 3; the pricers then use the forward rate of each time step). The
-     credit spread stays flat. Saved in parameter sets. Theory note 15.
+     behaviour, default) or *Curves* (the snapshot's Treasury or ECB curve, rolled to the
+     valuation date and shifted so that its zero rate at maturity is the rate of
+     column 3; the pricers then use the forward rate of each time step; the snapshot's
+     credit curve likewise, shifted to the credit spread of column 3). Saved in
+     parameter sets. Theory note 15.
 4. **Market** (column 3): the fields filled by the snapshot stay editable. The **borrow
    cost b** is filled with the estimate from put-call parity when the snapshot has puts
    (snapshots downloaded since the calibration release), and stays yellow until checked;
@@ -114,9 +115,9 @@ the hedger follows `dS/S = (r − q − b) dt + σ dW`; in the hedge model it al
 |---|---|---|---|---|
 | **Spot S** | Conversion value κS | Yahoo (last close) | Same, or a hand-set price | snapshot, set |
 | **Volatility σ** | Value of the conversion option. The dominant input. | **Calibrated surface** (calls and puts, up to 6 expiries before the bond maturity, American implied vols) read at the **conversion price** and the bond's **horizon** (first put, else maturity; flat beyond the last expiry). Yahoo has no options on European stocks: historical vol is then used | Historical vol (often too low for a CB), implied vol of comparable issuers, or the **vol implied by the CB price** | snapshot, set |
-| **Risk-free rate r** | Discounting and share drift | USD: official US Treasury par yield curve (1 month to 30 years, bootstrapped to zero rates); EUR: ECB AAA Svensson curve (1 month to 30 years); zero rate at maturity. Fallback if unreachable: Yahoo Treasuries (13 weeks, 5, 10 years) or 7 ECB tenors. With *Rates = Risk-free curve*, the whole curve is used, shifted so that its maturity zero rate is the value typed here | Same | snapshot, set |
+| **Risk-free rate r** | Discounting and share drift | USD: official US Treasury par yield curve (1 month to 30 years, bootstrapped to zero rates); EUR: ECB AAA Svensson curve (1 month to 30 years); zero rate at maturity. Fallback if unreachable: Yahoo Treasuries (13 weeks, 5, 10 years) or 7 ECB tenors. With *Rates = Curves*, the whole curve is used, shifted so that its maturity zero rate is the value typed here | Same | snapshot, set |
 | **Dividend yield q** | Drift r − q − b | Trailing 12-month dividends / spot, then adjusted for the dividend protection (§ 8) | Same, corrected for announcements | snapshot, set |
-| **Credit spread r_c** | Bond floor, TF cash component, hazard rate p0 = r_c / (1 − R) | ICE BofA OAS of the rating bucket (FRED) | Issuer's straight bonds (TRACE), CDS, rating plus an adjustment, or the **spread implied by the CB price** | snapshot, set |
+| **Credit spread r_c** | Bond floor, TF cash component, hazard rate p0 = r_c / (1 − R) | Curve of the rating bucket from FRED: ICE BofA OAS of the bucket, shaped by the six maturity indices; zero spread at maturity. With *Rates = Curves*, the whole curve, shifted to the value typed here | Issuer's straight bonds (TRACE), CDS, rating plus an adjustment, or the **spread implied by the CB price** | snapshot, set |
 | **Borrow cost b** | Drift r − q − b, like an extra dividend. Does not affect the bond floor. | **Put-call parity** of the longest expiry with puts: `b = max(y − q, 0)` (§ 4.1) | Prime broker or Interactive Brokers: often 2–20%, **decisive** | snapshot (estimate), set |
 | **Market price** | Comparison only | TRACE, broker | Same | set |
 
@@ -327,7 +328,7 @@ See [`library/README.md`](../../library/README.md). In short:
    Exhibit 4.1. For European issuers it is the offering memorandum or terms and
    conditions on the issuer's website.
 2. Copy `library/terms/AMZN_0.75_2030.json` and fill it in. Set `rank` (seniority, which
-   drives R), `credit_rating` (FRED bucket: AAA, AA, A, BBB, BB, B), `currency` (USD or EUR),
+   drives R), `credit_rating` (FRED bucket: AAA, AA, A, BBB, BB, B, CCC), `currency` (USD or EUR),
    `dividend_protection` and the `calls` / `puts` (field table in `library/README.md`). List what is
    still unchecked in `to_verify`.
 3. `export SEC_USER_AGENT="Name email"`, then `python scripts/fetch_edgar.py <id>`.
@@ -342,7 +343,7 @@ See [`library/README.md`](../../library/README.md). In short:
 |---|---|---|
 | Triggers applied instantaneously (except in Monte Carlo) | The lattices and PDEs ignore the 20-of-30-day counts and the quarterly look-back; the Monte Carlo model counts them, with a regression bias of about 0.1–0.2 per 100 | Parity condition of the contingent conversion |
 | Local vol, not stochastic vol | One usable expiry per snapshot: the long end is extrapolated; the forward smile flattens (soft call); the trees and closed forms keep a flat σ | Stochastic vol (Heston); joint calibration with the hazard rate |
-| Deterministic rates; credit curve not filled from data | Risk-free curve from government bonds (Treasury, ECB AAA), not OIS (SOFR, €STR); the credit spread stays flat in the GUI (credit curves via the library); no rate–equity correlation | CDS or straight-bond spread curves; short-rate model |
+| Deterministic rates; credit curve per rating bucket | Risk-free curve from government bonds (Treasury, ECB AAA), not OIS (SOFR, €STR); credit curve of the rating bucket (US-dollar indices, also for EUR issuers), not of the issuer; no rate–equity correlation | CDS or straight-bond spread curves; short-rate model |
 | Discrete dividends repeated from the last 12 months; protection as "no dividend" | See § 8 | Forecasts from announcements; κ as a state variable |
 | Borrow cost from put-call parity, floored at 0 | Funding basis of the options mixed with b | IB API rate |
 | No automatic market price | Typed in | TRACE |
