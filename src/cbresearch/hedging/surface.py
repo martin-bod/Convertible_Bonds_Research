@@ -51,6 +51,7 @@ class ExerciseTerms:
     """Contract rights at one PDE time node (dirty prices, ``NaN`` when not available)."""
 
     can_convert: bool
+    conversion_trigger: float
     conversion_cash: float
     call_price: float
     call_trigger: float
@@ -72,6 +73,7 @@ class ValueSurface:
     values: FloatArray
     coupons: FloatArray
     can_convert: BoolArray
+    conversion_trigger: FloatArray
     conversion_cash: FloatArray
     call_price: FloatArray
     call_trigger: FloatArray
@@ -105,6 +107,7 @@ class ValueSurface:
             values=sol.history,
             coupons=coupons,
             can_convert=terms.can_convert.copy(),
+            conversion_trigger=terms.conversion_trigger.copy(),
             conversion_cash=np.array([conversion_cash(bond, terms, k) for k in range(n)]),
             call_price=terms.call_price.copy(),
             call_trigger=terms.call_trigger.copy(),
@@ -141,6 +144,7 @@ class ValueSurface:
         n = self.node_index(t)
         return ExerciseTerms(
             can_convert=bool(self.can_convert[n]),
+            conversion_trigger=float(self.conversion_trigger[n]),
             conversion_cash=float(self.conversion_cash[n]),
             call_price=float(self.call_price[n]),
             call_trigger=float(self.call_trigger[n]),

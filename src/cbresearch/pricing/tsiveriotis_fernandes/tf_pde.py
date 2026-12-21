@@ -229,6 +229,8 @@ class TFPDEPricer:
                 call_trigger=float(terms.call_trigger[n]),
                 put_price=float(terms.put_price[n]),
                 call_treatment=self.call_treatment,
+                conversion_trigger=float(terms.conversion_trigger[n]),
+                call_conversion_ratio=bond.call_conversion_ratio(float(terms.times[n]), S),
             )
             return res.value, res.cash
 

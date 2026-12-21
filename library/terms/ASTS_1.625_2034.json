@@ -241,10 +241,10 @@
     "cost": 96900000.0
   },
   "model_assumptions": [
-    "Contingent conversion is ignored by default (conversion='anytime'); 'free_period' allows conversion only from the free conversion date.",
+    "Contingent conversion: 'anytime' (default) ignores it; 'contingent' applies the stock price trigger instantaneously until the free conversion date; 'free_period' allows conversion only from that date.",
     "Net share / cash settlement is valued like physical settlement (same value to the holder).",
     "Soft-call triggers are applied instantaneously on the share price, not on 20 of 30 trading days.",
-    "Event-driven clauses (cleanup and tax calls, fundamental change put, make-whole) are not modelled.",
+    "Event-driven clauses (cleanup and tax calls, fundamental change put) are not modelled. The make-whole table is used by the fundamental change scenario (cbresearch.pricing.events); a call is not a make-whole event for these notes.",
     "No issuer call: the notes are not redeemable before maturity (Indenture Section 16.01)."
   ],
   "to_verify": [

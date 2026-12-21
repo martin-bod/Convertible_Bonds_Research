@@ -19,6 +19,7 @@ two can be checked against each other.
 | 9 | [Poisson default: the AFV hedge model](09_hazard_rate.md) | `pricing/credit/`, `pricing/finite_difference/operators.py` |
 | 10 | [Delta hedging and P&L attribution](10_delta_hedging.md) | `hedging/` |
 | 11 | [Calibration of the market inputs](11_calibration.md) | `calibration/`, `market/yahoo.py` |
+| 12 | [Contract clauses: contingent conversion and make-whole](12_contract_clauses.md) | `instruments/clauses.py`, `pricing/policy.py`, `pricing/events.py` |
 
 ## Three quantities that must not be confused
 

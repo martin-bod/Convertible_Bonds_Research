@@ -7,6 +7,7 @@ import numpy as np
 from cbresearch.core.exceptions import ValidationError
 from cbresearch.core.types import FloatArray
 from cbresearch.core.validation import require_positive
+from cbresearch.instruments.clauses import ContingentConversion, MakeWholeTable
 from cbresearch.instruments.schedule import (
     CallSchedule,
     ConversionWindow,
@@ -43,6 +44,13 @@ class ConvertibleBond:
         If ``False`` (market standard, default) the holder forfeits accrued interest
         on conversion, so conversion is worth ``κS``. If ``True`` it is worth
         ``κS + accrued interest``.
+    contingent_conversion
+        Share price condition on voluntary conversion before a free conversion date
+        (:class:`~cbresearch.instruments.clauses.ContingentConversion`).
+    make_whole
+        Additional shares on a make-whole event; applied to the conversion forced
+        by a call when ``make_whole.on_call``
+        (:class:`~cbresearch.instruments.clauses.MakeWholeTable`).
 
     Notes
     -----
@@ -51,7 +59,8 @@ class ConvertibleBond:
     * **Maturity payoff**: ``max(conversion value at T, redemption + final coupon)``.
       With the default convention the final coupon is paid only on redemption.
     * **Call**: the issuer pays the clean call price plus accrued interest; the holder
-      may convert instead.
+      may convert instead (whatever the contingent conversion condition), receiving
+      the make-whole additional shares if the call is a make-whole event.
     * **Put**: the holder receives the clean put price plus accrued interest.
     """
 
@@ -64,6 +73,8 @@ class ConvertibleBond:
     puts: PutSchedule = field(default_factory=PutSchedule)
     conversion: ConversionWindow | None = None
     accrued_on_conversion: bool = False
+    contingent_conversion: ContingentConversion | None = None
+    make_whole: MakeWholeTable | None = None
 
     def __post_init__(self) -> None:
         T = require_positive("maturity", self.maturity)
@@ -146,8 +157,24 @@ class ConvertibleBond:
         return self.conversion_ratio * float(spot)
 
     def can_convert(self, t: float) -> bool:
-        """Whether conversion is allowed at ``t``."""
+        """Whether conversion is allowed at ``t`` (window only; see :meth:`conversion_trigger`)."""
         return self.conversion_window.is_active(t)
+
+    def conversion_trigger(self, t: float) -> float:
+        """Share price needed for voluntary conversion at ``t`` (0 when free)."""
+        coco = self.contingent_conversion
+        if coco is None or not coco.is_active(t):
+            return 0.0
+        return coco.trigger * self.conversion_price
+
+    def call_conversion_ratio(self, t: float, spot: FloatArray) -> FloatArray:
+        """Shares per bond when converting a bond called at ``t``: ``κ`` plus make-whole."""
+        s = np.asarray(spot, dtype=np.float64)
+        mw = self.make_whole
+        if mw is None or not mw.on_call:
+            return np.full(s.shape, self.conversion_ratio)
+        out: FloatArray = self.conversion_ratio + mw.additional(t, s)
+        return out
 
     def call_period(self, t: float) -> ExercisePeriod | None:
         """Call period active at ``t``."""
@@ -189,6 +216,12 @@ class ConvertibleBond:
             calls=self.calls.rolled(dt),
             puts=self.puts.rolled(dt),
             conversion=None if self.conversion is None else self.conversion.rolled(dt),
+            contingent_conversion=(
+                None
+                if self.contingent_conversion is None
+                else self.contingent_conversion.rolled(dt)
+            ),
+            make_whole=None if self.make_whole is None else self.make_whole.rolled(dt),
         )
 
     def with_european_conversion(self) -> "ConvertibleBond":
@@ -198,4 +231,5 @@ class ConvertibleBond:
             calls=CallSchedule(),
             puts=PutSchedule(),
             conversion=ConversionWindow(self.maturity, self.maturity),
+            contingent_conversion=None,
         )

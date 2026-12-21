@@ -81,7 +81,7 @@
     "cost": 183740000.0
   },
   "model_assumptions": [
-    "Contingent conversion is ignored by default (conversion='anytime'); 'free_period' allows conversion only from the free conversion date.",
+    "Contingent conversion: the trigger is not stated, so 'contingent' is the same as 'anytime'; 'free_period' allows conversion only from the free conversion date.",
     "Net share / cash settlement is valued like physical settlement (same value to the holder).",
     "Soft-call triggers are applied instantaneously on the share price, not on 20 of 30 trading days.",
     "Event-driven clauses (cleanup and tax calls, fundamental change put, make-whole) are not modelled.",

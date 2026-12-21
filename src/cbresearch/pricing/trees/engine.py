@@ -94,6 +94,7 @@ def solve_lattice_extended(
         call_price=np.concatenate((np.full(ext, np.nan), base.call_price)),
         call_trigger=np.concatenate((np.zeros(ext), base.call_trigger)),
         put_price=np.concatenate((np.full(ext, np.nan), base.put_price)),
+        conversion_trigger=np.concatenate((np.zeros(ext), base.conversion_trigger)),
     )
     drift = market.rate - market.equity_yield
     geometry: LatticeGeometry

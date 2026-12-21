@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from cbresearch.core.exceptions import ValidationError
+from cbresearch.instruments.clauses import ContingentConversion, MakeWholeTable
 from cbresearch.instruments.convertible import ConvertibleBond
 from cbresearch.instruments.schedule import (
     CallSchedule,
@@ -28,7 +29,7 @@ from cbresearch.instruments.schedule import (
 LIBRARY = Path(__file__).resolve().parents[3] / "library"
 """Default library folder (``<project>/library``)."""
 
-ConversionMode = Literal["anytime", "free_period"]
+ConversionMode = Literal["anytime", "contingent", "free_period"]
 
 RECOVERY_BY_SENIORITY = {
     "senior secured": 0.60,
@@ -171,11 +172,17 @@ class TermSheet:
         """Return the bond seen from ``valuation_date``, quoted per ``face`` of nominal.
 
         ``conversion="anytime"`` ignores the contingent conversion conditions;
+        ``"contingent"`` requires the share at or above the stock price trigger
+        (``conversion.contingent_conversion.stock_price_trigger``) before the free
+        conversion date, applied instantaneously (see
+        :class:`~cbresearch.instruments.clauses.ContingentConversion`);
         ``"free_period"`` allows conversion only from the free conversion date.
         Provisional (soft) and hard calls and fixed-date holder puts are modelled;
         the soft-call trigger is applied instantaneously, not on 20 of 30 days.
-        Event-driven clauses (cleanup and tax calls, fundamental change put,
-        make-whole) are not modelled.
+        The make-whole table (:meth:`make_whole_table`) is attached to the bond: it
+        adds shares on conversion after a call when ``applies_on_call`` is set.
+        Other event-driven clauses (cleanup and tax calls, fundamental change put)
+        are not modelled.
         """
         if not self.issue_date <= valuation_date < self.maturity_date:
             raise ValidationError("valuation_date must lie in [issue date, maturity)")
@@ -192,8 +199,12 @@ class TermSheet:
             start = end
 
         maturity = t(self.maturity_date)
+        coco = None
         if conversion == "anytime":
             window = ConversionWindow(0.0, maturity)
+        elif conversion == "contingent":
+            window = ConversionWindow(0.0, maturity)
+            coco = self.contingent_conversion(valuation_date)
         elif conversion == "free_period":
             window = ConversionWindow(max(t(self.free_conversion_start), 0.0), maturity)
         else:
@@ -208,6 +219,45 @@ class TermSheet:
             calls=CallSchedule(tuple(self._calls(valuation_date, face))),
             puts=PutSchedule(tuple(self._puts(valuation_date, face))),
             conversion=window,
+            contingent_conversion=coco,
+            make_whole=self.make_whole_table(valuation_date, face),
+        )
+
+    @property
+    def stock_price_trigger(self) -> float | None:
+        """Contingent conversion trigger as a fraction of the conversion price, if any."""
+        coco = self.raw["conversion"].get("contingent_conversion") or {}
+        trigger = coco.get("stock_price_trigger")
+        return None if trigger is None else float(trigger)
+
+    def contingent_conversion(self, valuation_date: date) -> ContingentConversion | None:
+        """Stock price condition until the free conversion date (``None`` if none applies)."""
+        trigger = self.stock_price_trigger
+        if trigger is None or self.free_conversion_start <= valuation_date:
+            return None
+        until = year_fraction(valuation_date, self.free_conversion_start)
+        return ContingentConversion(trigger, until)
+
+    def make_whole_table(self, valuation_date: date, face: float = 100.0) -> MakeWholeTable | None:
+        """Make-whole table (``conversion.make_whole``) in shares per ``face``.
+
+        The table is given per 1,000 of principal and its effective dates are turned
+        into year fractions from ``valuation_date``. ``applies_on_call`` (default
+        false) says whether a call notice is a make-whole event.
+        """
+        mw = self.raw["conversion"].get("make_whole")
+        if not mw:
+            return None
+        scale = face / 1000.0
+        return MakeWholeTable(
+            stock_prices=tuple(float(p) for p in mw["stock_prices"]),
+            times=tuple(
+                year_fraction(valuation_date, date.fromisoformat(d)) for d in mw["effective_dates"]
+            ),
+            additional_shares=tuple(
+                tuple(float(a) * scale for a in row) for row in mw["additional_shares_per_1000"]
+            ),
+            on_call=bool(mw.get("applies_on_call", False)),
         )
 
     def _calls(self, valuation_date: date, face: float) -> list[ExercisePeriod]:

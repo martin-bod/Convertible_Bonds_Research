@@ -35,11 +35,18 @@ Installation des dépendances optionnelles : `pip install -e ".[gui,market]"`.
    contingente (CoCo), call, put et notation. À ce moment, le modèle est réinitialisé : TF PDE,
    avec η = 1 et R fixé selon la séniorité pour le hedge model (§ 4).
 2. **Date de valorisation** et **mode de conversion** :
+   - *Contingent* (par défaut) : avant la date de conversion libre, la conversion exige
+     une action au-dessus du déclencheur (130 % ou 150 % du prix de conversion), appliqué
+     instantanément et non sur 20 jours sur 30. Une obligation rappelée (call) reste
+     toujours convertible. Note théorique 12.
    - *Any time* ignore les conditions de conversion contingente. C'est un peu optimiste
      pour le porteur.
    - *Free conversion period only* n'autorise la conversion qu'après la date de conversion
      libre. C'est pessimiste.
-   - La vraie valeur se situe entre les deux.
+   - Les trois sont ordonnés : free period ≤ contingent ≤ any time. Sans dividende ni
+     défaut, ils sont proches, car la conversion anticipée est rarement optimale.
+   - La table make-whole ajoute des actions à la conversion après un call quand
+     l'indenture fait du call un événement make-whole (Strategy 2030B).
 3. **Données de marché** (colonne 2) :
    - choisis un **snapshot** enregistré, ou clique sur **Download today** pour télécharger
      les données Yahoo + FRED, qui sont enregistrées dans `data/market/` ;
@@ -257,12 +264,12 @@ Voir [`library/README.md`](../../library/README.md) (en anglais). En résumé :
 
 | Limite | Effet | Prévu |
 |---|---|---|
-| Conversion contingente ignorée ou approchée | Encadrement entre *any time* et *free period* | Barrière de conversion dans la PDE |
+| Déclencheur de conversion contingente appliqué instantanément | Pas de moyenne sur 20 jours sur 30, pas de décalage trimestriel, pas de condition de parité | Déclencheur dépendant du chemin (Monte Carlo) |
 | Vol plate dans les pricers, courbes de taux et de crédit plates | La surface est lue en un point (prix de conversion, horizon) ; pas de vol locale ni stochastique | Vol locale dans la PDE ; courbes de taux et de crédit |
 | Dividendes en rendement continu, sans protection | Voir § 7 | Dividendes discrets, clause de protection |
 | Coût d'emprunt par la parité put-call, plancher à 0 | Le financement des options se mélange à b | Taux IB via l'API |
 | Pas de prix de marché automatique | Saisie manuelle | TRACE |
-| Clauses événementielles (cleanup call, put sur changement de contrôle, make-whole) | Non modélisées | Make-whole en scénario |
+| Clauses événementielles (cleanup call, put sur changement de contrôle) | Non valorisées ; make-whole sur call valorisé, OPA en scénario (`cbresearch.pricing.events`) | Intensité d'OPA |
 | Pas de P&L de couverture dans la GUI | La comparaison reste statique dans CB Pricer Arb | Simulateur disponible dans la bibliothèque (`cbresearch.hedging`, notebook 12) ; onglet GUI à venir |
 
 ---

@@ -45,11 +45,18 @@ Both share the same pricing back end, so a price in one is reproducible in the o
    calls, puts and rating. The model is reset to TF PDE, with η = 1 and R set from
    the seniority for the hedge model (§ 5).
 2. **Valuation date** and **conversion mode**:
+   - *Contingent* (default): before the free conversion date, conversion needs the
+     share at or above the stock price trigger (130% or 150% of the conversion price),
+     applied instantaneously, not on 20 of 30 days. A called bond can always be
+     converted. Theory note 12.
    - *Any time* ignores the contingent conversion conditions. It is slightly
      optimistic for the holder.
    - *Free conversion period only* allows conversion only after the free conversion
      date. It is pessimistic.
-   - The true value lies between the two.
+   - The three are ordered: free period ≤ contingent ≤ any time. Without dividends and
+     default they are close, because early conversion is rarely optimal.
+   - The make-whole table adds shares on conversion after a call when the indenture
+     makes the call a make-whole event (Strategy 2030B).
 3. **Market data** (column 2):
    - pick a saved **snapshot**, or press **Download today** (Yahoo + FRED; saved in
      `data/market/`);
@@ -264,12 +271,12 @@ See [`library/README.md`](../../library/README.md). In short:
 
 | Limit | Effect | Planned |
 |---|---|---|
-| Contingent conversion ignored or bounded | Bracketed between *any time* and *free period* | Conversion barrier in the PDE |
+| Contingent conversion trigger applied instantaneously | No 20-of-30-day averaging, no quarterly look-back, no parity condition | Path-dependent trigger (Monte Carlo) |
 | Flat vol in the pricers, flat rate and credit curves | The surface is read at one point (conversion price, horizon); no local or stochastic vol | Local vol in the PDE; rate and credit curves |
 | Dividends as a continuous yield, no protection | See § 8 | Discrete dividends, protection clause |
 | Borrow cost from put-call parity, floored at 0 | Funding basis of the options mixed with b | IB API rate |
 | No automatic market price | Typed in | TRACE |
-| Event-driven clauses (cleanup call, fundamental-change put, make-whole) | Not modelled | Make-whole as a scenario |
+| Event-driven clauses (cleanup call, fundamental-change put) | Not priced; make-whole on call priced, takeover as a scenario (`cbresearch.pricing.events`) | Takeover intensity |
 | No hedging P&L in the GUI | The comparison is static in CB Pricer Arb | Simulator available in the library (`cbresearch.hedging`, notebook 12); GUI tab to come |
 
 ---

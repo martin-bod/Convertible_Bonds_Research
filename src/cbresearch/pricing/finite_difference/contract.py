@@ -26,6 +26,8 @@ def relevant_levels(bond: ConvertibleBond) -> list[float]:
         if p.trigger is not None:
             levels.append(p.trigger * bond.conversion_price)
     levels += [p.price / kappa for p in bond.puts.periods]
+    if bond.contingent_conversion is not None:
+        levels.append(bond.contingent_conversion.trigger * bond.conversion_price)
     return [lv for lv in levels if lv > 0.0]
 
 
@@ -59,11 +61,13 @@ def cell_averaged_maturity_values(
         E_j = \frac{\kappa}{Δx} \int_{\max(k, x_j - Δx/2)}^{x_j + Δx/2} e^x \, dx,
 
     and ``V = C + E``. Returns ``None`` when a call or put is active at maturity or
-    conversion is not allowed there (the plain nodal values are then used).
+    conversion is not allowed or contingent there (the plain nodal values are then
+    used).
     """
     N = terms.n_steps
     if (
         not terms.can_convert[N]
+        or terms.conversion_trigger[N] > 0.0
         or np.isfinite(terms.call_price[N])
         or np.isfinite(terms.put_price[N])
     ):
@@ -94,18 +98,22 @@ def exercise_obstacles(
     """Lower and upper obstacles of the total value at time level ``n``.
 
     ``floor = max(conversion value, put price)`` and, where the issuer may call,
-    ``cap = max(call price, conversion value)``; ``∓inf`` where no right applies.
+    ``cap = max(call price, conversion value on call)``; ``∓inf`` where no right
+    applies. Under contingent conversion the floor holds only above the trigger; the
+    conversion value on call includes the make-whole shares.
     """
-    conv = bond.conversion_ratio * spots + conversion_cash(bond, terms, n)
+    cash = conversion_cash(bond, terms, n)
+    conv = bond.conversion_ratio * spots + cash
+    conv_call = bond.call_conversion_ratio(float(terms.times[n]), spots) * spots + cash
     floor = np.full(spots.shape, -np.inf)
     if terms.can_convert[n]:
-        floor = conv.copy()
+        floor = np.where(spots >= terms.conversion_trigger[n], conv, -np.inf)
     if np.isfinite(terms.put_price[n]):
         floor = np.maximum(floor, terms.put_price[n])
     cap = np.full(spots.shape, np.inf)
     if np.isfinite(terms.call_price[n]):
         level = np.full(spots.shape, terms.call_price[n])
         if terms.can_convert[n]:
-            level = np.maximum(level, conv)
+            level = np.maximum(level, conv_call)
         cap = np.where(terms.call_trigger[n] <= spots, level, np.inf)
     return floor, cap

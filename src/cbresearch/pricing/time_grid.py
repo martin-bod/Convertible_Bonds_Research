@@ -57,6 +57,9 @@ class ContractTerms:
         Share price above which the call can be exercised (0 if no trigger).
     put_price
         **Dirty** put price (clean + accrued), ``NaN`` where not putable.
+    conversion_trigger
+        Share price needed for **voluntary** conversion (contingent conversion),
+        0 where conversion is free.
     """
 
     times: FloatArray
@@ -66,6 +69,7 @@ class ContractTerms:
     call_price: FloatArray
     call_trigger: FloatArray
     put_price: FloatArray
+    conversion_trigger: FloatArray
 
     @property
     def n_steps(self) -> int:
@@ -158,4 +162,7 @@ def build_contract_terms(bond: ConvertibleBond, times: FloatArray) -> ContractTe
         m = active(pp.start, pp.end)
         put_price[m] = pp.price + accrued[m]
 
-    return ContractTerms(t, coupon, accrued, can_convert, call_price, call_trigger, put_price)
+    conversion_trigger = np.array([bond.conversion_trigger(float(x)) for x in t])
+    return ContractTerms(
+        t, coupon, accrued, can_convert, call_price, call_trigger, put_price, conversion_trigger
+    )

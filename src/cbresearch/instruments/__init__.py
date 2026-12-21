@@ -1,5 +1,6 @@
 """Contract definitions."""
 
+from cbresearch.instruments.clauses import ContingentConversion, MakeWholeTable
 from cbresearch.instruments.convertible import ConvertibleBond
 from cbresearch.instruments.schedule import (
     CallSchedule,
@@ -13,11 +14,13 @@ from cbresearch.instruments.schedule import (
 
 __all__ = [
     "CallSchedule",
+    "ContingentConversion",
     "ConversionWindow",
     "ConvertibleBond",
     "CouponPeriod",
     "CouponSchedule",
     "ExercisePeriod",
+    "MakeWholeTable",
     "PutSchedule",
     "year_fraction",
 ]

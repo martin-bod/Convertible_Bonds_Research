@@ -140,11 +140,20 @@ class _Setup:
     dividend_yield: float
 
     def default_source(self, n: int, recovered: FloatArray | float) -> FloatArray:
-        """``p · max(κS(1 − η), R·X)`` at time level ``n`` (conversion if allowed)."""
+        """``p · max(κS(1 − η), R·X)`` at time level ``n`` (conversion if allowed).
+
+        Under contingent conversion the share is converted only where the pre-default
+        price meets the trigger.
+        """
         eta, kappa = self.model.eta, self.bond.conversion_ratio
         recovery = self.model.recovery * np.broadcast_to(recovered, self.spots.shape)
         if self.terms.can_convert[n]:
-            payoff = np.maximum(kappa * self.spots * (1.0 - eta), recovery)
+            conv = np.where(
+                self.spots >= self.terms.conversion_trigger[n],
+                kappa * self.spots * (1.0 - eta),
+                0.0,
+            )
+            payoff = np.maximum(conv, recovery)
         else:
             payoff = recovery
         out: FloatArray = self.hazard * payoff
@@ -170,6 +179,10 @@ class _Setup:
             call_price=float(self.terms.call_price[n]),
             call_trigger=float(self.terms.call_trigger[n]),
             put_price=float(self.terms.put_price[n]),
+            conversion_trigger=float(self.terms.conversion_trigger[n]),
+            call_conversion_ratio=self.bond.call_conversion_ratio(
+                float(self.terms.times[n]), self.spots
+            ),
         )
         return res.value
 
@@ -348,13 +361,17 @@ class HazardPDEPricer:
         def c_source(b: FloatArray) -> FloatArray:
             if not terms.can_convert[n]:
                 return np.zeros_like(b)
-            out: FloatArray = p * np.maximum(kappa * S * (1.0 - eta) - R * b, 0.0)
+            gain = np.maximum(kappa * S * (1.0 - eta) - R * b, 0.0)
+            out: FloatArray = p * np.where(terms.conversion_trigger[n] <= S, gain, 0.0)
             return out
 
         C, _ = _lcp_sub_steps(op_v, setup, C, sub, [c_source(b) for b in b_path], None)
 
         # 3. constraints (algorithm A.2)
-        conv = kappa * S + conversion_cash(bond, terms, n)
+        cash_conv = conversion_cash(bond, terms, n)
+        conv = kappa * S + cash_conv
+        conv_call = bond.call_conversion_ratio(float(terms.times[n]), S) * S + cash_conv
+        free = terms.conversion_trigger[n] <= S
         call = float(terms.call_price[n])
         put = float(terms.put_price[n])
         can_convert = bool(terms.can_convert[n])
@@ -363,12 +380,12 @@ class HazardPDEPricer:
             B = np.where(callable_nodes, np.minimum(B, call), B)
         put_nodes = np.full(S.shape, np.isfinite(put))
         if can_convert:
-            put_nodes &= put > conv
-            C = np.where(put_nodes, C, np.maximum(conv - B, C))
+            put_nodes &= ~free | (put > conv)
+            C = np.where(put_nodes | ~free, C, np.maximum(conv - B, C))
         if np.isfinite(put):
             B = np.where(put_nodes, np.maximum(B, put - C), B)
         if np.isfinite(call):
-            cap = np.maximum(conv, call) if can_convert else np.full(S.shape, call)
+            cap = np.maximum(conv_call, call) if can_convert else np.full(S.shape, call)
             C = np.where(callable_nodes, np.minimum(C, cap - B), C)
 
         # 4. total value: LCP with the constrained bond component as explicit source

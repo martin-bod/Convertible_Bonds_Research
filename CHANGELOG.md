@@ -6,6 +6,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- Contract clauses `cbresearch.instruments.clauses`: `ContingentConversion` (voluntary
+  conversion needs `S ≥ trigger × conversion price` before the free conversion date,
+  applied instantaneously; a called bond stays convertible; conversion at default under
+  the same condition) and `MakeWholeTable` (extra shares, bilinear in price and date, 0
+  outside the price range). Both are fields of `ConvertibleBond`. They are applied by the
+  shared exercise policy, the TF and hedge-model PDEs and the trees (`ContractTerms.conversion_trigger`,
+  `ConvertibleBond.call_conversion_ratio`), and the hedging simulator honours the trigger.
+- `TermSheet.to_bond(conversion="contingent")`, the default mode in CB Pricer Arb;
+  `TermSheet.make_whole_table`. Strategy 2030B make-whole table (Indenture 5.07) with
+  `applies_on_call: true`.
+- Fundamental change scenario `cbresearch.pricing.events.fundamental_change_value`:
+  `max(put + accrued, (κ + MW)·S)`. Theory note `docs/theory/12_contract_clauses.md`.
 - Calibration `cbresearch.calibration`: American (drift-centred CRR) and European vanilla
   prices and implied vols; equity yield `q + b` from put-call parity (`implied_carry`,
   American: the yield at which call and put implied vols agree); implied volatility

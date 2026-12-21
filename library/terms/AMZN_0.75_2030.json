@@ -143,10 +143,10 @@
     "cost": 1385000000.0
   },
   "model_assumptions": [
-    "Contingent conversion is ignored: by default the holder may convert at any time (conversion='anytime').",
+    "Contingent conversion: 'anytime' (default) ignores it; 'contingent' applies the stock price trigger instantaneously until the free conversion date; 'free_period' allows conversion only from that date.",
     "Net share settlement is valued like physical settlement (same value to the holder).",
     "The cleanup call and the fundamental change put are event-driven and are not modelled.",
-    "The make-whole table only applies on a make-whole fundamental change; it is not modelled.",
+    "The make-whole table only applies on a make-whole fundamental change: it is used by the scenario of cbresearch.pricing.events, not by the pricers.",
     "The first coupon period runs from the issue date to 2027-07-15 (long first coupon)."
   ],
   "to_verify": [

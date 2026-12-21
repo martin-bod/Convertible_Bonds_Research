@@ -34,6 +34,7 @@ VOL_CHOICES: dict[str, VolChoice] = {
     "Historical 1 year": "historical",
 }
 CONVERSION_MODES: dict[str, ConversionMode] = {
+    "Contingent (stock price trigger until the free period)": "contingent",
     "Any time (contingent conditions ignored)": "anytime",
     "Free conversion period only": "free_period",
 }

@@ -251,8 +251,10 @@ def delta_hedge(
         if np.any(defaulted) and default is not None:
             s_post = paths.post_default_spot[defaulted]
             payoff = np.full(s_post.shape, default.recovery * face)
-            if surface.exercise_terms(t1).can_convert:
-                payoff = np.maximum(payoff, kappa * s_post)
+            dterms = surface.exercise_terms(t1)
+            if dterms.can_convert:
+                allowed = s0[defaulted] >= dterms.conversion_trigger
+                payoff = np.where(allowed, np.maximum(payoff, kappa * s_post), payoff)
             h = held[defaulted]
             closing = c * np.abs(h) * s_post
             before = (v_prev - held * s0)[defaulted]  # book value at t0 excluding cash
@@ -296,7 +298,7 @@ def delta_hedge(
             reason[exits] = ExitReason.MATURITY
         else:
             if terms.can_convert:
-                converts = open_ & (v <= conv + tol)
+                converts = open_ & (s1 >= terms.conversion_trigger) & (v <= conv + tol)
                 reason[converts] = ExitReason.CONVERSION
             exits = converts.copy()
             if np.isfinite(terms.put_price):

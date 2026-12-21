@@ -51,8 +51,12 @@ bond = terms.to_bond(date(2026, 12, 11))  # prices per 100 of nominal
 
 `to_bond` builds the coupons (30/360, ACT/365F or ACT/ACT ICMA; zero coupon if the rate is
 0), the conversion window, the `provisional` (soft) and `hard` calls and the `holder` puts
-on fixed dates. Event-driven clauses (contingent conversion, cleanup and tax calls,
-fundamental-change put, make-whole) are not modelled: see `model_assumptions` in each JSON.
+on fixed dates. `conversion="contingent"` applies the stock price trigger
+(`conversion.contingent_conversion.stock_price_trigger`) until the free conversion date.
+The make-whole table (`conversion.make_whole`, per 1,000 of principal) is attached to the
+bond: it adds shares on conversion after a call when `applies_on_call` is true, and feeds
+the fundamental change scenario of `cbresearch.pricing.events`. Cleanup and tax calls and
+the fundamental-change put are not modelled: see `model_assumptions` in each JSON.
 
 Optional fields used by the pricer:
 

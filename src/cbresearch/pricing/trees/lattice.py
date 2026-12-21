@@ -218,6 +218,8 @@ def _apply(
         call_trigger=float(terms.call_trigger[n]),
         put_price=float(terms.put_price[n]),
         call_treatment=call_treatment,
+        conversion_trigger=float(terms.conversion_trigger[n]),
+        call_conversion_ratio=bond.call_conversion_ratio(float(terms.times[n]), spots),
     )
 
 
@@ -254,6 +256,7 @@ def _smoothed_last_step(
     N = terms.n_steps
     if (
         not terms.can_convert[N]
+        or terms.conversion_trigger[N] > 0.0
         or np.isfinite(terms.call_price[N])
         or np.isfinite(terms.put_price[N])
     ):
