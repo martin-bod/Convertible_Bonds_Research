@@ -231,7 +231,11 @@ def uses_discrete_dividends(snap: MarketSnapshot | None, mode_label: str) -> boo
 
 def uses_rate_curve(snap: MarketSnapshot | None, mode_label: str) -> bool:
     """Whether the curve mode applies (it needs a snapshot with risk-free yields)."""
-    return snap is not None and RATE_MODES.get(mode_label) == "curve" and bool(snap.treasury_yields)
+    return (
+        snap is not None
+        and RATE_MODES.get(mode_label) == "curve"
+        and bool(snap.zero_curve or snap.treasury_yields)
+    )
 
 
 def curve_market(
@@ -282,12 +286,25 @@ def market_inputs(
     return MarketInputs(md.spot, md.volatility, md.rate, q, md.credit_spread, b)
 
 
+CURVE_DISPLAY_TENORS = (0.25, 1.0, 2.0, 5.0, 10.0, 30.0)
+"""Tenors at which the risk-free zero curve is shown."""
+
+
 def curve_text(snap: MarketSnapshot) -> str:
-    """Pillars of the snapshot's risk-free zero curve, for display."""
-    if not snap.treasury_yields:
+    """Zero rates of the snapshot's risk-free curve at a few tenors, for display.
+
+    The stored official curve is shown at :data:`CURVE_DISPLAY_TENORS` (up to its
+    longest pillar); an older snapshot shows its few Yahoo or ECB points.
+    """
+    if not (snap.zero_curve or snap.treasury_yields):
         return "not in this snapshot"
     c = snap.rate_curve()
-    return ", ".join(f"{t:g}y {z:.2%}" for t, z in zip(c.times, c.rates, strict=True))
+    if snap.zero_curve:
+        tenors = [t for t in CURVE_DISPLAY_TENORS if t <= c.times[-1] + 1e-9]
+        points = [(t, c.zero_rate(t)) for t in tenors]
+    else:
+        points = list(zip(c.times, c.rates, strict=True))
+    return ", ".join(f"{t:g}y {z:.2%}" for t, z in points)
 
 
 def snapshot_rows(snap: MarketSnapshot, terms: TermSheet) -> list[tuple[str, str]]:

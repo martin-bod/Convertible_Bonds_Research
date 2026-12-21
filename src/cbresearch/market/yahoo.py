@@ -7,8 +7,12 @@
   calibrated surface and the borrow cost implied by put-call parity come from
   :mod:`cbresearch.calibration` (:meth:`MarketSnapshot.vol_surface`,
   :meth:`MarketSnapshot.implied_carry`).
-* **Rates** (Yahoo Finance): US Treasury yields ``^IRX`` (13 weeks), ``^FVX``
-  (5 years) and ``^TNX`` (10 years), interpolated at the bond maturity.
+* **Rates**: the official curves of :mod:`cbresearch.market.rate_curves`, stored as a
+  zero curve in the snapshot: the US Treasury par yield curve (1 month to 30 years,
+  bootstrapped) for ``USD``, the ECB AAA Svensson curve (1 month to 30 years) for
+  ``EUR``. If they cannot be downloaded: the Yahoo Treasury yields ``^IRX``, ``^FVX``,
+  ``^TNX`` (USD) or seven tenors of the ECB curve (EUR). ``rate`` is the zero rate at
+  the bond maturity.
 * **Credit** (FRED, no API key): ICE BofA US Corporate option-adjusted spread
   of the issuer's rating bucket.
 
@@ -24,7 +28,7 @@ import json
 import math
 import ssl
 import urllib.request
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, Literal
@@ -40,6 +44,11 @@ from cbresearch.market.curves import ZeroCurve
 from cbresearch.market.dividends import DividendSchedule
 from cbresearch.market.market_data import MarketData
 from cbresearch.market.options import implied_volatility
+from cbresearch.market.rate_curves import (
+    bootstrap_par_curve,
+    ecb_svensson,
+    treasury_par_yields,
+)
 
 TREASURIES = {"^IRX": 0.25, "^FVX": 5.0, "^TNX": 10.0}
 """Yahoo Treasury yield tickers and their tenor in years."""
@@ -106,6 +115,10 @@ class MarketSnapshot:
     """Puts on the same expiries (empty in snapshots saved before puts were kept)."""
     dividend_history: list[tuple[str, float]] = field(default_factory=list)
     """``(ex-date, cash amount)`` of the last two years (empty in older snapshots)."""
+    zero_curve: list[tuple[float, float]] = field(default_factory=list)
+    """``(years, continuous zero rate)`` of the official risk-free curve (empty in
+    snapshots saved before the official curves: :meth:`rate_curve` then uses
+    ``treasury_yields``)."""
 
     def projected_dividends(self, until: date) -> DividendSchedule:
         """Cash dividends going ex after ``as_of`` and up to ``until`` (years from ``as_of``).
@@ -144,11 +157,14 @@ class MarketSnapshot:
         return float(np.interp(strike, strikes[order], vols[order]))
 
     def rate_curve(self) -> ZeroCurve:
-        """Risk-free zero curve from the stored yields, continuously compounded.
+        """Risk-free zero curve, continuously compounded.
 
-        US Treasuries (``USD``: 13 weeks, 5 and 10 years, bond-equivalent yields
-        converted) or the ECB AAA spot curve (``EUR``: 3 months to 10 years).
+        The stored official curve (:attr:`zero_curve`), else the curve of the stored
+        yields: Yahoo Treasuries (``USD``: 13 weeks, 5 and 10 years) or the ECB spot
+        rates (``EUR``: 3 months to 10 years).
         """
+        if self.zero_curve:
+            return ZeroCurve.from_pairs(self.zero_curve)
         if self.currency == "EUR":
             pairs = [
                 (ECB_TENORS[k], v / 100.0)
@@ -286,7 +302,22 @@ class MarketSnapshot:
         raw["options"] = [OptionQuote(**o) for o in raw["options"]]
         raw["puts"] = [OptionQuote(**o) for o in raw.get("puts", [])]
         raw["dividend_history"] = [(str(d), float(a)) for d, a in raw.get("dividend_history", [])]
+        raw["zero_curve"] = [(float(t), float(z)) for t, z in raw.get("zero_curve", [])]
         return cls(**raw)
+
+    def with_official_curve(self, maturity_date: date) -> "MarketSnapshot":
+        """Copy with the official curve of the snapshot date (``rate`` re-read at maturity).
+
+        Used to upgrade snapshots saved before the official curves.
+        """
+        curve, yields, source = official_curve(self.currency, self.valuation_date)
+        return replace(
+            self,
+            treasury_yields=yields,
+            zero_curve=list(zip(curve.times, curve.rates, strict=True)),
+            rate=curve.zero_rate(year_fraction(self.valuation_date, maturity_date)),
+            rate_source=source,
+        )
 
 
 # --------------------------------------------------------------------------- helpers
@@ -364,6 +395,42 @@ def ecb_curve() -> tuple[str, dict[str, float]]:
     return day, out
 
 
+def _fallback_rate(yf: Any, currency: str, maturity: float) -> tuple[dict[str, float], float, str]:
+    """Yahoo Treasury yields (USD) or seven ECB tenors (EUR), read at ``maturity``."""
+    if currency == "USD":
+        yields: dict[str, float] = {}
+        for symbol in TREASURIES:
+            closes = yf.Ticker(symbol).history(period="5d")["Close"]
+            if len(closes):
+                yields[symbol] = float(closes.iloc[-1])
+        if not yields:
+            raise ValidationError("no Treasury yields from Yahoo")
+        return yields, interpolate_rate(yields, maturity), "US Treasury yields (Yahoo)"
+    day, yields = ecb_curve()
+    tenors = [ECB_TENORS[k] for k in yields]
+    rate = float(np.interp(maturity, tenors, [v / 100.0 for v in yields.values()]))
+    return yields, rate, f"ECB AAA euro-area spot curve ({day})"
+
+
+def official_curve(currency: str, on: date) -> tuple[ZeroCurve, dict[str, float], str]:
+    """Official risk-free curve of ``currency`` on (or just before) ``on``.
+
+    Returns the zero curve, the raw inputs (Treasury par yields in percent, or the
+    ECB Svensson parameters) and a source label. ``on`` before today reads the
+    history (the ECB's dated queries are slow and sometimes time out).
+    """
+    if currency == "USD":
+        day, par = treasury_par_yields(on)
+        return bootstrap_par_curve(par), par, f"US Treasury par yield curve ({day}), bootstrapped"
+    if currency == "EUR":
+        latest = on >= date.today() - timedelta(days=1)
+        day, params = ecb_svensson(None if latest else on)
+        if day > on:
+            raise ValidationError(f"ECB curve dated {day}, after {on}")
+        return params.to_curve(), params.as_dict(), f"ECB AAA Svensson curve ({day})"
+    raise ValidationError(f"no risk-free curve for currency {currency!r}")
+
+
 def fred_latest(series: str) -> tuple[str, float]:
     """Latest ``(date, value)`` of a FRED series, from its public CSV."""
     url = f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={series}"
@@ -426,23 +493,15 @@ def fetch_snapshot(
     ]
 
     maturity = year_fraction(as_of, maturity_date)
-    yields: dict[str, float] = {}
-    if currency == "USD":
-        for symbol in TREASURIES:
-            closes_t = yf.Ticker(symbol).history(period="5d")["Close"]
-            if len(closes_t):
-                yields[symbol] = float(closes_t.iloc[-1])
-        if not yields:
-            raise ValidationError("no Treasury yields from Yahoo")
-        rate = interpolate_rate(yields, maturity)
-        rate_source = "US Treasury yields (Yahoo)"
-    elif currency == "EUR":
-        day, yields = ecb_curve()
-        tenors = [ECB_TENORS[k] for k in yields]
-        rate = float(np.interp(maturity, tenors, [v / 100.0 for v in yields.values()]))
-        rate_source = f"ECB AAA euro-area spot curve ({day})"
-    else:
+    if currency not in ("USD", "EUR"):
         raise ValidationError(f"no risk-free curve for currency {currency!r}")
+    try:
+        curve, yields, rate_source = official_curve(currency, as_of)
+        zero_curve = list(zip(curve.times, curve.rates, strict=True))
+        rate = curve.zero_rate(maturity)
+    except (OSError, ValidationError):  # official source unreachable: previous sources
+        yields, rate, rate_source = _fallback_rate(yf, currency, maturity)
+        zero_curve = []
 
     if credit_spread is not None:
         spread, source = credit_spread, "user input"
@@ -494,6 +553,7 @@ def fetch_snapshot(
         rate_source=rate_source,
         puts=puts,
         dividend_history=dividend_history,
+        zero_curve=zero_curve,
     )
 
 
@@ -521,6 +581,7 @@ __all__ = [
     "fetch_snapshot",
     "fred_latest",
     "interpolate_rate",
+    "official_curve",
     "option_implied_vols",
     "snapshot_path",
 ]

@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- Official risk-free curves `cbresearch.market.rate_curves`: US Treasury par yield curve
+  (14 tenors, 1 month to 30 years, bootstrapped to continuous zero rates) and ECB AAA
+  Svensson curve (six daily parameters, sampled from 1 month to 30 years). Snapshots
+  store the curve (`MarketSnapshot.zero_curve`, raw inputs in `treasury_yields`) and
+  `rate` is its zero rate at maturity; the Yahoo Treasuries and seven ECB tenors remain
+  as a fallback. `MarketSnapshot.with_official_curve` and
+  `scripts/refresh_rate_curves.py` upgrade saved snapshots (the five snapshots of the
+  repository now carry the official curve of their date).
 - Rate and credit term structures `cbresearch.market.curves`: `ZeroCurve` (linear in
   `z(t)·t`, piecewise-flat forwards, flat zero rate outside the pillars; `shifted`,
   `rolled`), `SpreadedCurve`, `TermStructure` protocol. `MarketData.rate_curve` /

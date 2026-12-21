@@ -30,7 +30,7 @@ mathematical correctness, numerical stability, convergence and reproducibility.
 | 10 | Calibration: implied volatility surface from listed calls and puts (American CRR), equity carry and borrow cost from put-call parity, volatility of a convertible (conversion price, bond horizon), volatility / spread / hazard rate implied by a market price | `cbresearch.calibration` |
 | 11 | Contract clauses: contingent conversion (stock price trigger until the free conversion date) in every pricer, make-whole table (extra shares on conversion after a call, fundamental change scenario) | `cbresearch.instruments.clauses`, `cbresearch.pricing.events` |
 | 12 | Discrete cash dividends: jump condition in the PDEs, escrowed model (Beneder–Vorst volatility) in the trees and closed forms, dividend protection, forecasts from the snapshot history, dividends in the hedge simulator | `cbresearch.market.dividends` |
-| 13 | Rate and credit term structures: zero curves (piecewise-flat forwards), forward rate and spread per time step in the PDEs, trees and Monte Carlo, bond floor on the curves, parallel-shift Rho, risk-free curve from the snapshot (Treasuries or ECB) | `cbresearch.market.curves` |
+| 13 | Rate and credit term structures: zero curves (piecewise-flat forwards), forward rate and spread per time step in the PDEs, trees and Monte Carlo, bond floor on the curves, parallel-shift Rho, official risk-free curves in the snapshots (US Treasury par yield curve bootstrapped, ECB Svensson curve) | `cbresearch.market.curves`, `cbresearch.market.rate_curves` |
 
 ```python
 from cbresearch.hedging import ValueSurface, simulate_paths, hedge_times, delta_hedge, HedgeCosts

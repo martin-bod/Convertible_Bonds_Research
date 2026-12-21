@@ -4,7 +4,8 @@ Implementation: `market/curves.py` (`ZeroCurve`, `FlatCurve`, `SpreadedCurve`),
 `MarketData.rate_curve` / `credit_curve` (`forward_rates`, `forward_spreads`,
 `with_curves`, `flattened`), the PDEs, `pricing/trees/lattice.py` and `engine.py`,
 `pricing/monte_carlo/lsm.py`, `pricing/bond/bond_floor.py`, `hedging/`,
-`MarketSnapshot.rate_curve`, `gui/library_service.py` (`curve_market`).
+`market/rate_curves.py` (official curves), `MarketSnapshot.rate_curve`,
+`gui/library_service.py` (`curve_market`), `scripts/refresh_rate_curves.py`.
 
 Up to now a single rate $r$ and a single spread $r_c$ priced every cash flow,
 whatever its date. A real curve is not flat: in December 2026 the US Treasury curve
@@ -79,14 +80,39 @@ in favour of the curves.
 
 ## Data
 
-- **Risk-free.** A snapshot stores the yields it was built from.
-  `MarketSnapshot.rate_curve()` turns them into a `ZeroCurve`:
-  - USD: US Treasuries at 13 weeks, 5 years and 10 years (Yahoo), converted from
-    bond-equivalent yields;
-  - EUR: the ECB AAA spot curve from 3 months to 10 years.
+- **Risk-free** (`market/rate_curves.py`). A snapshot stores the official curve of
+  its date as `zero_curve`, `(years, zero rate)` pairs, together with the raw inputs
+  in `treasury_yields`. Neither source needs an API key.
+  - **USD: US Treasury par yield curve.** The Treasury publishes it every business
+    day: 14 par yields from 1 month to 30 years (semi-annual, bond-equivalent). They
+    are bootstrapped into zero rates:
+    - up to 6 months there is no coupon, so $P(t) = (1 + y/2)^{-2t}$;
+    - beyond, par yields are interpolated linearly on the half-year grid, and each
+      par bond is priced at 1: $(y_k/2)\sum_{i \le k} P(t_i) + P(t_k) = 1$.
 
-  Three Treasury points give only a rough curve. The 2- and 30-year points are not
-  in the snapshots.
+    The tests check that the par bonds reprice at par to $10^{-12}$.
+  - **EUR: ECB Svensson curve.** The ECB publishes its six daily parameters
+    $(\beta_0, \beta_1, \beta_2, \beta_3, \tau_1, \tau_2)$, fitted to AAA euro-area
+    government bonds. The spot rate
+
+    $$
+    z(m) = \beta_0 + \beta_1 \tfrac{1 - e^{-m/\tau_1}}{m/\tau_1}
+      + \beta_2\Big(\tfrac{1 - e^{-m/\tau_1}}{m/\tau_1} - e^{-m/\tau_1}\Big)
+      + \beta_3\Big(\tfrac{1 - e^{-m/\tau_2}}{m/\tau_2} - e^{-m/\tau_2}\Big)
+    $$
+
+    reproduces the ECB's published spot rates to $10^{-11}$. The curve is sampled at
+    43 points: monthly up to 5 months, then quarterly to 1.75 years, half-yearly to
+    4.5 years and yearly to 30 years. Between the sampled points it stays within 1 bp
+    of the Svensson curve.
+  - **Fallback.** If a download fails, the earlier sources are used: the three Yahoo
+    Treasury points (13 weeks, 5 and 10 years) or seven ECB tenors. The snapshot then
+    has no `zero_curve`, and so do the snapshots saved before this change.
+    `scripts/refresh_rate_curves.py` adds the official curve of their date to saved
+    snapshots.
+  - **Effect.** On the snapshots of 2026-12-11, the old interpolation between 3 months
+    and 5 years missed the hump of the curve around 2–3 years. The rate at the
+    maturity of AMZN and MSTR (about 3 years) rose by 17–18 bp.
 - **Credit.** No free source gives a spread curve per issuer. FRED gives one OAS
   per rating bucket, and FRED is unreachable from here anyway. The credit curve is
   therefore available in the library (`credit_curve=ZeroCurve(...)`) but not filled
