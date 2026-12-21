@@ -146,7 +146,7 @@ l'utilisateur renseigne lui-même.
 | **R, recouvrement** | Fraction récupérée au défaut | Selon la séniorité du term sheet : senior secured 60 %, **senior unsecured 40 %**, subordinated 20 % | Convention CDS ISDA (40 % / 20 %). Études de recouvrement par séniorité. Pour un émetteur en difficulté, prix des obligations proches du défaut. |
 | **Base de recouvrement** | R appliqué au nominal (`face`) ou à la composante obligataire (`bond_component`, AFV 4.13–4.14) | `face` | `face` est la convention des CDS et du droit des faillites (créance = nominal + coupons courus). `bond_component` est une variante d'AFV. |
 | **η, saut de l'action au défaut** | 1 = l'action tombe à zéro, 0 = l'action ne saute pas (défaut « partiel » d'AFV) | **1** | Observation : au défaut, l'action vaut presque zéro, donc η ≈ 0,9–1. Calibration fine : les puts longs très en dehors de la monnaie intègrent le saut vers zéro, et on calibre η avec σ sur le skew. |
-| **α, exposant de l'intensité** | p(S) = p0·(S/S_ref)^α, avec S_ref = prix de conversion. α < 0 : le risque de crédit monte quand l'action baisse. | **0** (intensité constante) | Historique : régression de log(spread) sur log(S), la pente donne α. Il faut un historique de spread **propre à l'émetteur** (CDS, obligations TRACE). L'indice FRED ne convient pas. Implicite : ajustement sur le skew des options, avec σ. Ordre de grandeur dans la littérature (Andersen–Buffum 2003) : −1 à −2. |
+| **α, exposant de l'intensité** | p(S) = p0·(S/S_ref)^α, avec S_ref = prix de conversion. α < 0 : le risque de crédit monte quand l'action baisse. | **0** (intensité constante) | Historique : régression de log(spread) sur log(S), la pente donne α. Il faut un historique de spread **propre à l'émetteur** (CDS, obligations TRACE). L'indice FRED ne convient pas. Implicite : ajustement sur le skew des options, avec σ (*Fit hedge model to smile + spread*, note 17 ; mal identifié, un ordre de grandeur). Ordre de grandeur dans la littérature (Andersen–Buffum 2003) : −1 à −2. |
 
 **Quand ces paramètres comptent.** Pour un émetteur bien noté comme Amazon (AA), le défaut
 est lointain : η, R et α changent peu le prix, et TF et hedge model donnent des prix proches.
@@ -223,6 +223,19 @@ Avec un prix de marché, *Price* affiche :
 suppose le spread juste, et le spread implicite suppose la vol juste. La pratique des desks
 est de fixer le crédit (CDS, obligations classiques, comparables) et de lire la vol
 implicite, ou l'inverse pour un émetteur sans options.
+
+**Fit hedge model to smile + spread** (colonne 2, il faut un snapshot avec options)
+price les options dans le hedge model avec défaut total. Il ajuste σ, l'intensité de
+défaut p0 au prix de conversion et son exposant α sur le smile de l'échéance la plus
+proche de l'horizon de l'obligation et sur le spread de crédit de la colonne 3. Il met
+ensuite dans le formulaire le modèle *Hedge model PDE*, η = 1, le σ et l'α ajustés, et le
+spread p0 (1 − R) (R : la valeur du cadre modèle, 40 % si elle vaut 0). Appuie sur
+*Price*. Le panneau de résultats montre l'ajustement : erreur sur le smile face à une vol
+plate, et le spread que les options impliquent à elles seules. Pourquoi : dans le hedge
+model, une partie de la vol implicite est le saut de défaut ; pricer avec la vol de la
+surface et le spread compte donc le risque de défaut deux fois. Le σ ajusté est plus bas
+(AMZN 33,6 % contre 35,3 %, ASTS 88,2 % contre 95,6 % au 21/12/2026), et le prix aussi
+(ASTS : 91,28 contre 96,57). Note théorique 17.
 
 **Exemple, CB Amazon au 11/12/2026, prix hypothétique 100** (TF, σ = 37,3 %, r_c = 0,69 %) :
 
@@ -336,7 +349,7 @@ Voir [`library/README.md`](../../library/README.md) (en anglais). En résumé :
 | Limite | Effet | Prévu |
 |---|---|---|
 | Déclencheurs appliqués instantanément (sauf en Monte Carlo) | Arbres et PDE ignorent le décompte sur 20 jours sur 30 et le décalage trimestriel ; le modèle Monte Carlo les compte, avec un biais de régression d'environ 0,1 à 0,2 pour 100 | Condition de parité de la conversion contingente |
-| Vol locale, pas de vol stochastique | Une seule échéance exploitable par snapshot : le long terme est extrapolé ; le smile forward s'aplatit (soft call) ; arbres et formules fermées gardent un σ plat | Vol stochastique (Heston) ; calibration jointe avec l'intensité de défaut |
+| Vol locale, pas de vol stochastique | Le long terme est extrapolé au-delà de la dernière échéance ; le smile forward s'aplatit (soft call) ; arbres et formules fermées gardent un σ plat ; l'ajustement joint vol–crédit utilise un seul σ constant sur une échéance | Vol stochastique (Heston) |
 | Taux déterministes ; courbe de crédit par catégorie de notation | Courbe sans risque tirée des emprunts d'État (Trésor, BCE AAA), pas des swaps OIS (SOFR, €STR) ; courbe de crédit de la catégorie de notation (indices en dollars, aussi pour les émetteurs en euros), pas de l'émetteur ; pas de corrélation taux–action | Courbes de spread CDS ou d'obligations classiques ; modèle de taux court |
 | Dividendes discrets répétés à partir des 12 derniers mois ; protection valorisée comme « pas de dividende » | Voir § 7 | Prévisions à partir des annonces ; κ comme variable d'état |
 | Coût d'emprunt par la parité put-call, plancher à 0 | Le financement des options se mélange à b | Taux IB via l'API |

@@ -24,6 +24,7 @@ two can be checked against each other.
 | 14 | [Least-squares Monte Carlo](14_monte_carlo.md) | `pricing/monte_carlo/lsm.py` |
 | 15 | [Rate and credit term structures](15_term_structures.md) | `market/curves.py`, `MarketData`, every numerical pricer |
 | 16 | [Local volatility](16_local_volatility.md) | `calibration/local_vol.py`, `market/local_vol.py`, PDEs, Monte Carlo |
+| 17 | [Joint calibration of volatility and credit](17_joint_calibration.md) | `calibration/joint.py`, hedge-model PDE |
 
 ## Three quantities that must not be confused
 

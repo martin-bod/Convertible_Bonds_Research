@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Literal
 
 from cbresearch.calibration import ImpliedCarry, VolSurface, convertible_horizon, solve_bracket
+from cbresearch.calibration.joint import JointCalibration, calibrate_hazard_model
 from cbresearch.calibration.local_vol import dupire_local_vol
 from cbresearch.core.exceptions import ValidationError
 from cbresearch.gui.service import MarketInputs, ModelSpec, price
@@ -370,6 +371,60 @@ def curve_text(snap: MarketSnapshot) -> str:
     return ", ".join(f"{t:g}y {z:.2%}" for t, z in points)
 
 
+@dataclass(frozen=True, slots=True)
+class JointFit:
+    """Hedge model fitted to the smile and the credit spread (:func:`joint_calibration`)."""
+
+    anchored: JointCalibration
+    """Fit to the smile with the hazard anchored to the credit spread (weight 1)."""
+    equity_only: JointCalibration
+    """Fit to the smile alone: the credit implied by the options."""
+
+
+def joint_calibration(
+    snap: MarketSnapshot, terms: TermSheet, recovery: float, credit_spread: float
+) -> JointFit:
+    """Fit ``(σ, p0, α)`` of the hedge model with total default to the snapshot.
+
+    The smile is the calibrated surface's slice nearest to the bond's horizon,
+    ``S_ref`` the conversion price; see :mod:`cbresearch.calibration.joint`.
+    """
+    surface = calibrate(snap).surface
+    if surface is None:
+        raise ValidationError("this snapshot has no calibrated volatility surface")
+    horizon = bond_horizon(snap, terms)
+    slice_ = min(surface.slices, key=lambda s: abs(s.maturity - horizon))
+    fits = [
+        calibrate_hazard_model(
+            surface,
+            credit_spread,
+            terms.conversion_price,
+            recovery=recovery,
+            credit_weight=w,
+            maturities=[slice_.maturity],
+        )
+        for w in (1.0, 0.0)
+    ]
+    return JointFit(*fits)
+
+
+def joint_rows(fit: JointFit) -> list[tuple[str, str]]:
+    """Rows describing the joint calibration, for display."""
+    a, e = fit.anchored, fit.equity_only
+    return [
+        ("Expiry fitted", f"{a.maturities[0]:.2f} y, {len(a.strikes[0])} strikes"),
+        ("σ (diffusion)", f"{a.params.sigma:.2%}"),
+        ("p0 at the conversion price / α", f"{a.params.hazard:.2%} / {a.params.alpha:+.2f}"),
+        ("Spread: market / model", f"{a.market_spread:.2%} / {a.implied_spread:.2%}"),
+        ("Smile error (RMS)", f"{a.rmse * 100:.2f} vol pts (flat vol: {a.flat_rmse * 100:.2f})"),
+        (
+            "Options alone: spread, σ, α",
+            f"{e.implied_spread:.2%}, {e.params.sigma:.2%}, {e.params.alpha:+.2f}",
+        ),
+        ("Applied", "model = hedge model PDE, η = 1, σ, α; spread = p0 (1 − R)"),
+    ]
+
+
 def credit_curve_text(snap: MarketSnapshot) -> str:
     """Spreads of the snapshot's credit curve at its pillars, for display."""
     c = snap.spread_curve()
@@ -520,6 +575,7 @@ __all__ = [
     "VERIFY_TARGETS",
     "VOL_CHOICES",
     "Comparison",
+    "JointFit",
     "SnapshotCalibration",
     "VerifyMap",
     "bond_at",
@@ -533,6 +589,8 @@ __all__ = [
     "discrete_dividends",
     "download_snapshot",
     "input_gaps",
+    "joint_calibration",
+    "joint_rows",
     "local_vol_market",
     "market_inputs",
     "saved_snapshots",

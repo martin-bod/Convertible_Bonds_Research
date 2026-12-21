@@ -6,6 +6,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- Joint calibration of volatility and credit, `cbresearch.calibration.joint`. The hedge
+  model with total default (η = 1) prices the listed options too. European calls are
+  solved by a PDE with the hazard `p(S) = p0 (S/S_ref)^α` in the drift and the
+  discounting, all strikes at once (`hazard_call_prices`, `hazard_smile`); puts follow
+  by parity. `calibrate_hazard_model` fits `(σ, p0, α)` to the smile and the credit
+  spread (`credit_weight`: 0 gives the credit implied by the options alone).
+  CB Pricer Arb: a *Fit hedge model to smile + spread* button fits the expiry nearest
+  to the bond's horizon. It puts the hedge-model PDE, η = 1, the fitted σ and α and the
+  spread `p0 (1 − R)` in the form, and shows the fit and the equity-implied spread. On
+  the snapshots of 2026-12-21 the smile is fitted within 0.2–0.4 vol point (a flat vol:
+  1–2.4). The diffusion σ is 1 to 7 points below the surface's, because pricing the
+  hedge model with the surface vol counts the default risk twice (ASTS: 96.57 against
+  91.28 after the fit). Theory note `docs/theory/17_joint_calibration.md`.
 - Credit spread curves from data. `fetch_snapshot` builds a curve for the rating bucket
   from FRED (`fred_credit_curve`, `credit_term_structure`). Its level is the bucket's
   ICE BofA OAS. Its shape comes from the six ICE BofA US Corporate maturity indices

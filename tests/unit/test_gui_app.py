@@ -132,6 +132,17 @@ def test_arb_rate_curve_mode() -> None:
         if uses_local_vol(arb.snapshot, label):
             _, local, _ = arb._build()
             assert local.local_vol is not None
+        # the joint fit puts the hedge model in the form
+        from cbresearch.gui.library_service import calibrate, joint_calibration
+        from cbresearch.gui.service import Model
+
+        if calibrate(arb.snapshot).surface is not None and arb.terms is not None:
+            fit = joint_calibration(arb.snapshot, arb.terms, 0.4, arb.snapshot.credit_spread)
+            arb._apply_joint(fit)
+            spec = arb._model_spec()
+            assert spec.model is Model.HAZARD_PDE
+            assert spec.eta == 1.0
+            assert spec.alpha == pytest.approx(fit.anchored.params.alpha, abs=1e-4)
     finally:
         root.destroy()
         gc.collect()  # on the main thread, as in the fixture

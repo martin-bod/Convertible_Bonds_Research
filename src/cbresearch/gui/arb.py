@@ -24,6 +24,7 @@ from cbresearch.gui.library_service import (
     RATE_MODES,
     VOL_CHOICES,
     Comparison,
+    JointFit,
     bond_at,
     bond_choices,
     calibrate,
@@ -32,6 +33,8 @@ from cbresearch.gui.library_service import (
     discrete_dividends,
     download_snapshot,
     input_gaps,
+    joint_calibration,
+    joint_rows,
     local_vol_market,
     market_inputs,
     saved_snapshots,
@@ -50,11 +53,12 @@ from cbresearch.gui.param_sets import (
     load_param_set,
     save_param_set,
 )
-from cbresearch.gui.service import MarketInputs, ModelSpec
+from cbresearch.gui.service import MarketInputs, Model, ModelSpec
 from cbresearch.instruments import ConvertibleBond
 from cbresearch.instruments.library import TermSheet, load_terms
 from cbresearch.market import MarketData
 from cbresearch.market.yahoo import MarketSnapshot
+from cbresearch.pricing.credit.default_model import RecoveryBasis
 
 YELLOW = "#ffe066"
 """Highlight of the fields to verify in the documents or to enter by hand."""
@@ -136,7 +140,7 @@ class ArbApp(PricerApp):
         data = ttk.LabelFrame(top, text="Parameter sets and market data", padding=8)
         data.grid(row=0, column=1, sticky="nsew", padx=6)
         data.columnconfigure(1, weight=1)
-        data.rowconfigure(9, weight=1)
+        data.rowconfigure(11, weight=1)
         self.set_box = self._combo(data, 0, "param_set", "Parameter set", [NO_SET])
         buttons = ttk.Frame(data)
         buttons.grid(row=1, column=0, columnspan=3, sticky="ew", pady=(2, 0))
@@ -174,7 +178,11 @@ class ArbApp(PricerApp):
             data, text="Download today (Yahoo + FRED)", command=self._on_download
         )
         self.download_btn.grid(row=9, column=0, columnspan=3, sticky="ew", pady=(4, 0))
-        self.snap_tree = self._info_tree(data, 10, 5)
+        self.joint_btn = ttk.Button(
+            data, text="Fit hedge model to smile + spread", command=self._on_joint
+        )
+        self.joint_btn.grid(row=10, column=0, columnspan=3, sticky="ew", pady=(2, 0))
+        self.snap_tree = self._info_tree(data, 11, 5)
 
         market = ttk.LabelFrame(top, text="Market (snapshot or by hand)", padding=8)
         market.grid(row=0, column=2, sticky="nsew", padx=6)
@@ -470,6 +478,7 @@ class ArbApp(PricerApp):
     def _set_busy(self, busy: bool, message: str = "") -> None:
         super()._set_busy(busy, message)
         self.download_btn.configure(state="disabled" if busy else "normal")
+        self.joint_btn.configure(state="disabled" if busy else "normal")
         for b in self.set_buttons:
             b.configure(state="disabled" if busy else "normal")
 
@@ -480,7 +489,51 @@ class ArbApp(PricerApp):
         self._set_busy(True, f"Downloading market data for {terms.ticker}…")
         self._run("snapshot", lambda: download_snapshot(terms))
 
+    def _on_joint(self) -> None:
+        """Fit σ, p0 and α of the hedge model to the snapshot's smile and spread."""
+        if self.busy or self.terms is None:
+            return
+        if self.snapshot is None:
+            messagebox.showinfo("Joint calibration", "Pick a snapshot first.", parent=self.root)
+            return
+        try:
+            recovery = self._num(Field("recovery", "Recovery R", percent=True))
+            spread = self._num(next(f for f in MARKET_FIELDS if f.key == "credit_spread"))
+        except InputError as exc:
+            messagebox.showerror("Invalid input", str(exc), parent=self.root)
+            return
+        if recovery <= 0.0:
+            recovery = 0.4  # the TF default R = 0 means "not set" here
+        snap, terms = self.snapshot, self.terms
+        self._set_busy(True, "Fitting the hedge model to the option smile and the spread…")
+        self._run("joint", lambda: joint_calibration(snap, terms, recovery, spread))
+
+    def _apply_joint(self, fit: JointFit) -> None:
+        """Put the fitted hedge model in the form and show the fit."""
+        a = fit.anchored
+        spec = replace(
+            self._model_spec(),
+            model=Model.HAZARD_PDE,
+            eta=1.0,
+            recovery=a.recovery,
+            alpha=a.params.alpha,
+            recovery_basis=RecoveryBasis.FACE,
+        )
+        self._apply_model(spec)
+        self._set("volatility", a.params.sigma, percent=True)
+        self._set("credit_spread", round(a.implied_spread, 6), percent=True)
+        self.results.delete(*self.results.get_children())
+        parent = self.results.insert(
+            "", 0, text="Joint calibration (hedge model)", open=True, tags=("section",)
+        )
+        for label, val in joint_rows(fit):
+            self.results.insert(parent, "end", text=label, values=(val,))
+
     def _handle(self, kind: str, payload: Any) -> None:
+        if kind == "joint":
+            self._apply_joint(payload)
+            self._set_busy(False, "Hedge model fitted to the smile and the spread. Press Price.")
+            return
         if kind == "snapshot":
             snap, path = payload
             self._refresh_snapshots(select=path)

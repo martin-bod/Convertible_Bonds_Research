@@ -9,7 +9,9 @@
 * :mod:`~cbresearch.calibration.local_vol` — Dupire local volatility from the
   implied surface;
 * :mod:`~cbresearch.calibration.implied` — volatility, credit spread or hazard rate
-  implied by a convertible's market price.
+  implied by a convertible's market price;
+* :mod:`~cbresearch.calibration.joint` — joint fit of the volatility and the default
+  intensity of the hedge model to the option smile and the credit spread.
 """
 
 from cbresearch.calibration.carry import (
@@ -25,6 +27,13 @@ from cbresearch.calibration.implied import (
     implied_volatility,
     solve_bracket,
 )
+from cbresearch.calibration.joint import (
+    HazardParameters,
+    JointCalibration,
+    calibrate_hazard_model,
+    hazard_call_prices,
+    hazard_smile,
+)
 from cbresearch.calibration.local_vol import SmoothSurface, dupire_local_vol
 from cbresearch.calibration.vanilla import american_price, european_price, implied_vol, option_price
 from cbresearch.calibration.vol_surface import (
@@ -35,17 +44,22 @@ from cbresearch.calibration.vol_surface import (
 )
 
 __all__ = [
+    "HazardParameters",
     "ImpliedCarry",
+    "JointCalibration",
     "SmoothSurface",
     "VolSlice",
     "VolSurface",
     "american_parity_yield",
     "american_price",
+    "calibrate_hazard_model",
     "convertible_horizon",
     "convertible_volatility",
     "dupire_local_vol",
     "european_parity_yield",
     "european_price",
+    "hazard_call_prices",
+    "hazard_smile",
     "implied_carry",
     "implied_credit_spread",
     "implied_hazard",
