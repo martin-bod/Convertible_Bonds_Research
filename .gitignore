@@ -32,3 +32,9 @@ scripts/output/
 
 # Reference literature: copyrighted PDFs stay local
 research_papers/**/*.pdf
+
+# Editor settings
+.vscode/
+
+# Filings downloaded by scripts/fetch_edgar.py (public, re-downloadable)
+library/documents/
