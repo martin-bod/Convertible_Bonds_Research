@@ -1,0 +1,125 @@
+# 10. Delta hedging and P&L attribution
+
+Implementation: `hedging/surface.py` (`ValueSurface`, `breakeven`),
+`hedging/paths.py` (`simulate_paths`, `DefaultScenario`),
+`hedging/simulator.py` (`delta_hedge`).
+
+## Why a simulator
+
+A model price compared with a market price is a *static* statement: the bond is
+cheap by so much. A convertible arbitrageur earns that edge only by holding the bond
+and hedging it, and on the way pays the time decay, the carry, the stock borrow
+fee and the trading costs. The P&L depends on the volatility the share actually
+realises. The simulator replays this trade along share price scenarios.
+
+## Value surface
+
+The PDE (note 6, or the hedge model of note 9) is solved once with
+`keep_history=True`, so the value is available on the whole grid
+$(t_n, S_j)$. Row $n$ is the value just after $t_n$: exercise applied, the coupon
+paid at $t_n$ excluded. Between two time nodes the value is interpolated between
+the ex-coupon value at $t_n$ and the cum-coupon value at $t_{n+1}$, so the coupon
+accretes into the price and drops out on its payment date. In $S$, the value is
+interpolated linearly in $S$ (exercise values $\kappa S$ are then exact), and
+Delta and Gamma come from centred differences in $x = \ln S$:
+
+$$
+\Delta = \frac{V_x}{S}, \qquad \Gamma = \frac{V_{xx} - V_x}{S^2}.
+$$
+
+At $t = 0$ and $S_0$ these are exactly the grid Greeks of `pde_greeks` (note 7).
+
+## Scenarios
+
+Before default the share follows a geometric Brownian motion with the *realised*
+volatility $\sigma_{real}$, which need not equal the pricing volatility. Default
+(optional) arrives with intensity $p(S) = p_0 (S/S_{ref})^\alpha$, and the share
+then jumps to $S(1 - \eta)$, as in the hedge model:
+
+$$
+\frac{dS}{S} = (\mu + p\eta)\,dt + \sigma_{real}\,dW - \eta\,dN.
+$$
+
+$\mu$ is the expected total return of the share, jump included. Under the hedger's
+risk-neutral measure $\mu = r - q - b$. `DefaultScenario.from_model` builds the
+scenario of a `HazardModel` (recovery of the face only).
+
+## The book
+
+At $t = 0$: buy one bond at the purchase price $P_0$, short $h\Delta_0$ shares
+($h$ is the hedge ratio), and fund the cash at $r$ ($r + $ funding spread while it
+is negative). Over each step $(t_{k-1}, t_k]$:
+
+| Flow | Amount |
+|---|---|
+| Interest on cash | $\text{cash}\,(e^{r\,dt} - 1)$ |
+| Dividends paid on the short | $-q\,\Delta S\,dt$ |
+| Stock borrow fee | $-b\,\max(\Delta, 0)\,S\,dt$ |
+| Coupons | coupons paid in the step (the final coupon is part of the payoff) |
+| Rebalancing | every `rebalance_every` steps, the short is reset to $h\Delta(t_k, S_k)$ |
+| Trading costs | `share_cost_bps` of the traded share notional |
+
+The position ends at maturity ($\max(\kappa S + c_{conv}, R + c_N)$), on exercise
+(the surface value equals the conversion, put or call value of the first PDE node
+at or after $t_k$), or on default (the holder gets $\max(RF, \kappa S(1-\eta))$,
+conversion only while it is allowed). The short is then bought back; on conversion
+the shares received cover it.
+
+## P&L attribution
+
+With the Greeks of the previous date, the change in the book over a step splits into
+
+$$
+\Delta\Pi =
+\underbrace{V(t_k, S_{k-1}) - V(t_{k-1}, S_{k-1})}_{\text{theta}}
++ \underbrace{\tfrac12 \Gamma\,\Delta S^2}_{\text{gamma}}
++ \underbrace{(\Delta - h_{held})\,\Delta S}_{\text{delta slippage}}
++ \text{carry} + \text{costs} + \text{residual}.
+$$
+
+The final P&L is the sum of these components over the steps, plus the initial
+edge $V_0 - P_0$ (`HedgeResult.components`; the sum is exact). The default steps
+are booked as a whole in `default`.
+
+## Break-even volatility
+
+Over $dt$ the expected P&L of the hedged book is
+$(\theta + \text{carry})\,dt + \tfrac12\Gamma S^2\sigma_{real}^2\,dt$, so it breaks
+even at
+
+$$
+\sigma_{be} = \sqrt{\frac{-2(\theta + \text{carry})}{\Gamma S^2}},
+\qquad
+\text{carry} = r(\Delta S - V) - q\Delta S - b\max(\Delta, 0)S .
+$$
+
+For the TF model the pricing equation gives
+$\theta + \text{carry} = -\tfrac12\sigma^2S^2\Gamma - r_c C$: without credit
+spread $\sigma_{be} = \sigma$, and with a spread the cash component's carry
+$r_c C$ pays part of the decay, so $\sigma_{be} < \sigma$. Of course this carry
+is the price of the default risk, which a TF book never sees on paths without
+default. `breakeven` reports $\sigma_{be}$ and the daily break-even move
+$\sigma_{be} S/\sqrt{365}$.
+
+## Checks (`tests/integration/test_hedging.py`)
+
+* Surface: price and grid Greeks at $(0, S_0)$ equal the pricer's; the coupon
+  drops out on its payment date.
+* Consistent scenario (realised = pricing volatility, risk-neutral drift, no
+  credit or the hedge model's own default process): mean discounted P&L zero
+  within four standard errors, for TF and for the hedge model with defaults.
+* Discrete hedging error: the P&L standard deviation scales as
+  $1/\sqrt{\text{number of rebalancings}}$ (weekly against daily, ratio
+  $\sqrt{252/52}$).
+* Realised volatility above or below the pricing volatility gives a significant
+  gain or loss; costs and a cheaper purchase price shift the P&L as expected.
+* Exercise: forced conversion on a call and holder put are detected on their dates.
+
+## Limits
+
+* The hedge is a share-only delta hedge: no credit hedge (CDS) or vega hedge.
+* Market inputs other than the share (volatility, rates, spread) stay constant
+  along a path, so the vega and credit P&L of a real book are absent.
+* Exercise is checked on the hedge dates only, with the rights of the next PDE
+  node; soft-call path conditions (20 of 30 days) are not modelled.
+* Default recovery on the face only (no bond-component recovery in the scenario).

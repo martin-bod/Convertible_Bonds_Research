@@ -117,6 +117,9 @@ class HazardPDESolution:
     value_next: FloatArray
     """Values at the first time node ``times[1]`` (used for Theta)."""
     penalty_iterations: int = 0
+    history: FloatArray | None = None
+    """With ``keep_history``: ex-coupon values at every time node, as
+    :attr:`~cbresearch.pricing.tsiveriotis_fernandes.tf_pde.PDESolution.history`."""
 
     @property
     def price(self) -> float:
@@ -235,9 +238,18 @@ class HazardPDEPricer:
         return build_contract_grid(bond, market, self.n_space, self.width)
 
     def solve(
-        self, bond: ConvertibleBond, market: MarketData, grid: LogSpaceGrid | None = None
+        self,
+        bond: ConvertibleBond,
+        market: MarketData,
+        grid: LogSpaceGrid | None = None,
+        *,
+        keep_history: bool = False,
     ) -> HazardPDESolution:
-        """Solve on ``grid`` (built by :meth:`build_grid` if not given)."""
+        """Solve on ``grid`` (built by :meth:`build_grid` if not given).
+
+        ``keep_history`` stores the value at every time node (see
+        :attr:`HazardPDESolution.history`), used by :mod:`cbresearch.hedging`.
+        """
         grid = grid or self.build_grid(bond, market)
         if not grid.x[0] < math.log(market.spot) < grid.x[-1]:
             raise ValidationError("spot outside the PDE grid")
@@ -266,6 +278,7 @@ class HazardPDEPricer:
         since_event = 0
         value_next = V
         max_iters = 0
+        rows: list[FloatArray] = [V] if keep_history else []
         for n in range(N - 1, -1, -1):
             if is_event[n + 1]:
                 since_event = 0
@@ -284,6 +297,8 @@ class HazardPDEPricer:
             else:
                 B, V, iters = self._coupled_step(op_b, op_v, setup, B, V, sub, n, obstacles)
             max_iters = max(max_iters, iters)
+            if keep_history:
+                rows.append(V)
 
             # coupon paid after the (ex-coupon) exercise decisions: V(t-) = V(t+) + K
             V = V + terms.coupon[n]
@@ -301,6 +316,7 @@ class HazardPDEPricer:
             int(np.sum(np.abs(nu[1:-1]) * grid.dx / sigma**2 > 1.0)),
             value_next,
             max_iters,
+            np.array(rows[::-1]) if keep_history else None,
         )
 
     @staticmethod

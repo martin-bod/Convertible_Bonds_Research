@@ -17,6 +17,7 @@ two can be checked against each other.
 | 7 | [Greeks](07_greeks.md) | `risk/greeks.py` |
 | 8 | [Convergence and validation](08_convergence_and_validation.md) | `analytics/convergence.py`, `scripts/convergence_report.py` |
 | 9 | [Poisson default: the AFV hedge model](09_hazard_rate.md) | `pricing/credit/`, `pricing/finite_difference/operators.py` |
+| 10 | [Delta hedging and P&L attribution](10_delta_hedging.md) | `hedging/` |
 
 ## Three quantities that must not be confused
 

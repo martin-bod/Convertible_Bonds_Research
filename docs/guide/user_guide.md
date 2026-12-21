@@ -258,7 +258,7 @@ See [`library/README.md`](../../library/README.md). In short:
 | Borrow cost set by hand | — | IB API rate; implied b from put-call parity |
 | No automatic market price | Typed in | TRACE |
 | Event-driven clauses (cleanup call, fundamental-change put, make-whole) | Not modelled | Make-whole as a scenario |
-| No hedging P&L | The comparison is static | Delta-hedge simulator: carry, borrow fees, transaction costs, break-even vol |
+| No hedging P&L in the GUI | The comparison is static in CB Pricer Arb | Simulator available in the library (`cbresearch.hedging`, notebook 12); GUI tab to come |
 
 ---
 

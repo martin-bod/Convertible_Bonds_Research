@@ -6,6 +6,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- Delta-hedge simulator `cbresearch.hedging`: `ValueSurface` (value, Delta and Gamma
+  over `[0, T]` from one PDE solve, TF or hedge model), `simulate_paths` (GBM at a
+  realised volatility, optional Poisson default with share jump, `DefaultScenario`),
+  `delta_hedge` (long bond / short Δ shares: funding, dividends, borrow fee, coupons,
+  trading costs, rebalancing frequency, hedge ratio, conversion / call / put / default
+  exits) with a P&L attribution (initial edge, theta, gamma, delta slippage, carry,
+  costs, default, residual) and `breakeven` (break-even volatility and daily move).
+  Theory note `docs/theory/10_delta_hedging.md`, notebook 12.
+- `TFPDEPricer.solve` and `HazardPDEPricer.solve` take `keep_history=True` to keep the
+  ex-coupon value at every time node (`history`).
 - Library of real convertibles: `library/terms/<id>.json` (terms read from EDGAR filings,
   with sources and fields still to verify) and `library/documents/<id>/` (the filings,
   downloaded by `scripts/fetch_edgar.py`). First bond: Amazon 0.75% 2030.

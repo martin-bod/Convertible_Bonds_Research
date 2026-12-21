@@ -248,7 +248,7 @@ Voir [`library/README.md`](../../library/README.md) (en anglais). En résumé :
 | Coût d'emprunt saisi à la main | — | Taux IB via l'API, b implicite par parité put-call |
 | Pas de prix de marché automatique | Saisie manuelle | TRACE |
 | Clauses événementielles (cleanup call, put sur changement de contrôle, make-whole) | Non modélisées | Make-whole en scénario |
-| Pas de P&L de couverture | La comparaison est statique | Simulateur delta-hedge : portage, frais d'emprunt, coûts de transaction, vol de point mort |
+| Pas de P&L de couverture dans la GUI | La comparaison reste statique dans CB Pricer Arb | Simulateur disponible dans la bibliothèque (`cbresearch.hedging`, notebook 12) ; onglet GUI à venir |
 
 ---
 

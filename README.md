@@ -21,6 +21,29 @@ mathematical correctness, numerical stability, convergence and reproducibility.
 |---|-------|--------|
 | 8 | AFV (2003) hedge model: Poisson default, share jump η, recovery R of the face or of the bond component, hazard rate p(S) = p0 (S/S_ref)^α | `cbresearch.pricing.credit` |
 
+## Hedging — Version 3
+
+| # | Tool | Module |
+|---|------|--------|
+| 9 | Delta-hedge simulator: value surface from one PDE solve, GBM scenarios with optional Poisson default, carry, borrow fee, trading costs, exercise, P&L attribution (theta, gamma, carry, costs, default) and break-even volatility | `cbresearch.hedging` |
+
+```python
+from cbresearch.hedging import ValueSurface, simulate_paths, hedge_times, delta_hedge, HedgeCosts
+
+surface = ValueSurface.from_pde(bond, market)  # TF PDE by default
+paths = simulate_paths(
+    market.spot,
+    hedge_times(1.0),
+    volatility=0.30,
+    drift=market.rate - market.equity_yield,
+    n_paths=2000,
+    seed=1,
+)
+delta_hedge(
+    surface, bond, market, paths, purchase_price=98.5, costs=HedgeCosts(share_cost_bps=5)
+).summary()
+```
+
 ### Three quantities that must not be confused
 
 * **Bond floor B** — present value, at the risky rate r + r_c, of *all* contractual cash flows
@@ -117,10 +140,11 @@ from, how to calibrate it and where it is saved.
 
 * [`docs/theory/`](docs/theory/index.md): one note per model (conventions, bond floor,
   Black–Scholes approximation, CRR, trinomial, Tsiveriotis–Fernandes, TF PDE, Greeks,
-  convergence, AFV hedge model).
+  convergence, AFV hedge model, delta hedging).
 * `notebooks/00_introduction/00_model_comparison.ipynb`: all models side by side, and why their
   prices differ (contract features, credit treatment, numerical error).
-* `notebooks/01_*` to `notebooks/06_*` and `notebooks/08_credit_models/`: one notebook per model. They only call the library and
+* `notebooks/01_*` to `notebooks/06_*`, `notebooks/08_credit_models/` and
+  `notebooks/12_risk_and_hedging/`: one notebook per model. They only call the library and
   use the canonical contracts of `cbresearch.examples`. Install the extras with
   `pip install -e ".[notebooks]"`.
 
