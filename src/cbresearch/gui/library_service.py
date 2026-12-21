@@ -30,6 +30,7 @@ from cbresearch.instruments.schedule import year_fraction
 from cbresearch.market import MarketData
 from cbresearch.market.curves import TermStructure
 from cbresearch.market.dividends import DividendSchedule
+from cbresearch.market.heston import HestonParameters
 from cbresearch.market.yahoo import MarketSnapshot, VolChoice, fetch_snapshot, snapshot_path
 
 MARKET_DATA = LIBRARY.parent / "data" / "market"
@@ -295,18 +296,53 @@ def uses_heston(snap: MarketSnapshot | None, mode_label: str) -> bool:
     )
 
 
-def heston_market(market: MarketData, snap: MarketSnapshot, terms: TermSheet) -> MarketData:
+def heston_default_calibration(
+    snap: MarketSnapshot, recovery: float, credit_spread: float
+) -> HestonCalibration:
+    """Heston and a constant default intensity fitted together to the snapshot.
+
+    Every slice of the surface, the hazard anchored to ``credit_spread`` with weight 1
+    (:func:`~cbresearch.calibration.heston.calibrate_heston`).
+    """
+    surface = calibrate(snap).surface
+    if surface is None:
+        raise ValidationError("this snapshot has no calibrated volatility surface")
+    return calibrate_heston(surface, credit_spread=credit_spread, recovery=recovery)
+
+
+def heston_default_rows(fit: HestonCalibration) -> list[tuple[str, str]]:
+    """Rows describing a Heston + default calibration, for display."""
+    p = fit.params
+    return [
+        ("Expiries fitted", f"{len(fit.maturities)}, {sum(len(k) for k in fit.strikes)} strikes"),
+        ("√v0 / √θ", f"{p.v0**0.5:.2%} / {p.theta**0.5:.2%}"),
+        ("κ / ξ / ρ", f"{p.kappa:.2f} / {p.xi:.2f} / {p.rho:+.2f}"),
+        ("Default intensity p", f"{fit.hazard:.2%}"),
+        ("Spread: market / model", f"{fit.market_spread or 0.0:.2%} / {fit.implied_spread:.2%}"),
+        ("Smile error (RMS)", f"{fit.rmse * 100:.2f} vol pts"),
+        ("Applied", "model = Monte Carlo, η = 1, α = 0, Heston; spread = p (1 − R)"),
+    ]
+
+
+def heston_market(
+    market: MarketData,
+    snap: MarketSnapshot,
+    terms: TermSheet,
+    params: HestonParameters | None = None,
+) -> MarketData:
     """``market`` with the Heston parameters calibrated to the snapshot.
 
     ``√v0`` and ``√θ`` are shifted by the difference between the form's ``σ`` and
     the surface at the conversion price and horizon, so that editing ``σ`` moves the
-    volatility level (as a Vega bump does). Only Monte Carlo uses them.
+    volatility level (as a Vega bump does). Only Monte Carlo uses them. ``params``
+    replaces the pure Heston fit (a Heston + default fit).
     """
     surface = calibrate(snap).surface
     if surface is None:
         raise ValidationError("this snapshot has no calibrated volatility surface")
     shift = market.volatility - surface.vol(terms.conversion_price, bond_horizon(snap, terms))
-    return replace(market, heston=heston_calibration(snap).params.shifted(shift))
+    base = params if params is not None else heston_calibration(snap).params
+    return replace(market, heston=base.shifted(shift))
 
 
 def heston_rows(snap: MarketSnapshot) -> list[tuple[str, str]]:
@@ -640,6 +676,8 @@ __all__ = [
     "discrete_dividends",
     "download_snapshot",
     "heston_calibration",
+    "heston_default_calibration",
+    "heston_default_rows",
     "heston_market",
     "heston_rows",
     "input_gaps",

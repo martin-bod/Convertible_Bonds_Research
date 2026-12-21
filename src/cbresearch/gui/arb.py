@@ -16,6 +16,7 @@ from pathlib import Path
 from tkinter import messagebox, simpledialog, ttk
 from typing import Any
 
+from cbresearch.calibration.heston import HestonCalibration
 from cbresearch.gui.app import INK_2, MARKET_FIELDS, Field, InputError, PricerApp
 from cbresearch.gui.library_service import (
     CONVERSION_MODES,
@@ -32,6 +33,8 @@ from cbresearch.gui.library_service import (
     curve_market,
     discrete_dividends,
     download_snapshot,
+    heston_default_calibration,
+    heston_default_rows,
     heston_market,
     heston_rows,
     input_gaps,
@@ -82,6 +85,8 @@ class ArbApp(PricerApp):
         self.snapshot_files: dict[str, Path] = {}
         self.market_price: float | None = None
         self.entry_colors: dict[str, tuple[str, str]] = {}
+        self.heston_fit: HestonCalibration | None = None
+        """Heston + default fit of the current snapshot (``None``: the pure Heston fit)."""
         super().__init__(root)
         root.title("cbresearch — CB Pricer Arb (library of real convertibles)")
         self.status.set("Pick a convertible, check the market data and press Price.")
@@ -182,7 +187,7 @@ class ArbApp(PricerApp):
         )
         self.download_btn.grid(row=9, column=0, columnspan=3, sticky="ew", pady=(4, 0))
         self.joint_btn = ttk.Button(
-            data, text="Fit hedge model to smile + spread", command=self._on_joint
+            data, text="Fit default to smile + spread", command=self._on_joint
         )
         self.joint_btn.grid(row=10, column=0, columnspan=3, sticky="ew", pady=(2, 0))
         self.snap_tree = self._info_tree(data, 11, 5)
@@ -298,6 +303,7 @@ class ArbApp(PricerApp):
         self._refresh_verify()
 
     def _fill_market(self) -> None:
+        self.heston_fit = None  # a new snapshot or volatility choice drops the joint fit
         if self.snapshot is None or self.terms is None:
             return
         vol = VOL_CHOICES[self.vars["vol_choice"].get()]
@@ -350,7 +356,8 @@ class ArbApp(PricerApp):
             market = local_vol_market(market, self.snapshot, self.terms, bond)
         if self.snapshot is not None and uses_heston(self.snapshot, self.vars["vol_choice"].get()):
             # Heston calibrated to the surface, level shifted to the form's σ (Monte Carlo)
-            market = heston_market(market, self.snapshot, self.terms)
+            fitted = self.heston_fit.params if self.heston_fit is not None else None
+            market = heston_market(market, self.snapshot, self.terms, fitted)
         self.market_price = self._read(MARKET_PRICE, optional=True)
         return bond, market, self._model_spec()
 
@@ -505,7 +512,11 @@ class ArbApp(PricerApp):
         self._run("snapshot", lambda: download_snapshot(terms))
 
     def _on_joint(self) -> None:
-        """Fit σ, p0 and α of the hedge model to the snapshot's smile and spread."""
+        """Fit the default and the volatility to the snapshot's smile and spread.
+
+        With the Heston volatility choice: Heston and a constant default intensity on
+        every expiry; otherwise σ, p0 and α of the hedge model on one expiry.
+        """
         if self.busy or self.terms is None:
             return
         if self.snapshot is None:
@@ -520,8 +531,33 @@ class ArbApp(PricerApp):
         if recovery <= 0.0:
             recovery = 0.4  # the TF default R = 0 means "not set" here
         snap, terms = self.snapshot, self.terms
+        if uses_heston(snap, self.vars["vol_choice"].get()):
+            self._set_busy(True, "Fitting Heston and the default to the surface and the spread…")
+            self._run("joint", lambda: heston_default_calibration(snap, recovery, spread))
+            return
         self._set_busy(True, "Fitting the hedge model to the option smile and the spread…")
         self._run("joint", lambda: joint_calibration(snap, terms, recovery, spread))
+
+    def _apply_heston_default(self, fit: HestonCalibration) -> None:
+        """Put Monte Carlo with the fitted Heston and default in the form."""
+        spec = replace(
+            self._model_spec(),
+            model=Model.MONTE_CARLO,
+            eta=1.0,
+            recovery=fit.recovery,
+            alpha=0.0,
+            recovery_basis=RecoveryBasis.FACE,
+        )
+        self._apply_model(spec)
+        self._set("credit_spread", round(fit.implied_spread, 6), percent=True)
+        self.heston_fit = fit
+        self._show_rows("Joint calibration (Heston + default)", heston_default_rows(fit))
+
+    def _show_rows(self, title: str, rows: list[tuple[str, str]]) -> None:
+        self.results.delete(*self.results.get_children())
+        parent = self.results.insert("", 0, text=title, open=True, tags=("section",))
+        for label, val in rows:
+            self.results.insert(parent, "end", text=label, values=(val,))
 
     def _apply_joint(self, fit: JointFit) -> None:
         """Put the fitted hedge model in the form and show the fit."""
@@ -537,17 +573,18 @@ class ArbApp(PricerApp):
         self._apply_model(spec)
         self._set("volatility", a.params.sigma, percent=True)
         self._set("credit_spread", round(a.implied_spread, 6), percent=True)
-        self.results.delete(*self.results.get_children())
-        parent = self.results.insert(
-            "", 0, text="Joint calibration (hedge model)", open=True, tags=("section",)
-        )
-        for label, val in joint_rows(fit):
-            self.results.insert(parent, "end", text=label, values=(val,))
+        self._show_rows("Joint calibration (hedge model)", joint_rows(fit))
 
     def _handle(self, kind: str, payload: Any) -> None:
         if kind == "joint":
-            self._apply_joint(payload)
-            self._set_busy(False, "Hedge model fitted to the smile and the spread. Press Price.")
+            if isinstance(payload, HestonCalibration):
+                self._apply_heston_default(payload)
+                self._set_busy(False, "Heston and the default fitted together. Press Price.")
+            else:
+                self._apply_joint(payload)
+                self._set_busy(
+                    False, "Hedge model fitted to the smile and the spread. Press Price."
+                )
             return
         if kind == "snapshot":
             snap, path = payload

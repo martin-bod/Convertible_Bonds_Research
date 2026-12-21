@@ -86,6 +86,43 @@ def test_calibration_recovers_the_parameters() -> None:
         calibrate_heston(surface, maturities=[7.0])
 
 
+def test_constant_hazard_calls_are_heston_at_r_plus_p() -> None:
+    """With a jump to zero at constant intensity, C = Heston call at the rate r + p."""
+    base = VolSurface(100.0, 0.03, 0.01, (VolSlice(1.0, 1.0, STRIKES, np.full(8, 0.3)),))
+    p = 0.05
+    with_default = heston_smile(TRUTH, base, 1.0, STRIKES, hazard=p)
+    calls = heston_call_prices(TRUTH, 100.0, STRIKES, 1.0, 0.03 + p, 0.01)
+    from cbresearch.calibration.joint import black_scholes_call_vols
+
+    np.testing.assert_allclose(
+        with_default, black_scholes_call_vols(calls, 100.0, STRIKES, 1.0, 0.03, 0.01)
+    )
+    assert with_default[0] > heston_smile(TRUTH, base, 1.0, STRIKES)[0]  # puts pay on default
+
+
+def test_heston_and_default_calibrated_together() -> None:
+    p_true = 0.04
+    slices = []
+    for t in (0.25, 1.0, 2.0):
+        base = VolSurface(100.0, 0.03, 0.01, (VolSlice(t, 1.0, STRIKES, np.full(8, 0.3)),))
+        fwd = 100.0 * math.exp(0.02 * t)
+        slices.append(VolSlice(t, fwd, STRIKES, heston_smile(TRUTH, base, t, STRIKES, p_true)))
+    surface = VolSurface(100.0, 0.03, 0.01, tuple(slices))
+    # anchored to the true spread: the hazard and the Heston parameters come back
+    fit = calibrate_heston(surface, credit_spread=p_true * 0.6, recovery=0.4)
+    assert fit.hazard == pytest.approx(p_true, abs=0.004)
+    assert fit.implied_spread == pytest.approx(0.024, abs=0.003)
+    assert fit.params.rho == pytest.approx(-0.6, abs=0.08)
+    assert fit.rmse < 2e-3
+    # a pure Heston fit of the same smile lets the skew absorb the default
+    pure = calibrate_heston(surface)
+    assert pure.hazard == 0.0
+    assert pure.market_spread is None
+    assert pure.params.rho < fit.params.rho
+    with pytest.raises(ValidationError):
+        calibrate_heston(surface, credit_spread=0.01, recovery=1.0)
+
+
 def test_monte_carlo_under_heston_matches_the_closed_form() -> None:
     """A European zero-coupon convertible is a bond plus κ calls."""
     bond = ex.ZERO_COUPON_EUROPEAN

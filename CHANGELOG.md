@@ -6,6 +6,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- Heston and default calibrated together. `calibrate_heston(..., credit_spread=,
+  recovery=, credit_weight=)` fits the five Heston parameters and a constant default
+  intensity with a jump to zero. Calls are the Heston call at the rate `r + p`, still in
+  closed form (`heston_smile(..., hazard=)`). The spread anchor is the same as in
+  `calibration.joint`. CB Pricer Arb: the button is now *Fit default to smile + spread*.
+  With the Heston volatility choice it fits Heston and the default on every expiry,
+  then puts Monte Carlo, η = 1, α = 0, the fitted parameters and the spread `p (1 − R)`
+  in the form; otherwise it runs the hedge-model fit as before. On the snapshots of
+  2026-12-21 the fit error barely moves, the default takes over part of the skew (ρ
+  towards 0), the ASTS fit is no longer degenerate, and the double count it removes is
+  worth 0.15–0.45 per 100 (AMZN, MSTR, BABA).
 - Heston stochastic volatility. `cbresearch.market.HestonParameters` (Feller check,
   average variance, Vega `shifted`) and `MarketData.heston` (not together with
   `local_vol`; Vega bumps move √v0 and √θ). `cbresearch.calibration.heston` computes
@@ -24,7 +35,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   discounting, all strikes at once (`hazard_call_prices`, `hazard_smile`); puts follow
   by parity. `calibrate_hazard_model` fits `(σ, p0, α)` to the smile and the credit
   spread (`credit_weight`: 0 gives the credit implied by the options alone).
-  CB Pricer Arb: a *Fit hedge model to smile + spread* button fits the expiry nearest
+  CB Pricer Arb: a *Fit default to smile + spread* button fits the expiry nearest
   to the bond's horizon. It puts the hedge-model PDE, η = 1, the fitted σ and α and the
   spread `p0 (1 − R)` in the form, and shows the fit and the equity-implied spread. On
   the snapshots of 2026-12-21 the smile is fitted within 0.2–0.4 vol point (a flat vol:

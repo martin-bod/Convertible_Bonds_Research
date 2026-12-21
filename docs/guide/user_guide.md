@@ -157,7 +157,7 @@ user fills in.
 | **R, recovery** | Fraction recovered on default | From the term sheet's seniority: senior secured 60%, **senior unsecured 40%**, subordinated 20% | ISDA CDS conventions (40% / 20%); recovery studies by seniority; for a distressed issuer, the prices of its bonds near default |
 | **Recovery basis** | R applied to the face value (`face`) or to the bond component (`bond_component`, AFV eqs. 4.13–4.14) | `face` | `face` is the CDS and bankruptcy-law convention (claim = face + accrued) |
 | **η, share jump on default** | 1 = the share falls to zero; 0 = no jump (AFV "partial default") | **1** | In practice the share is worth almost nothing after default, so η ≈ 0.9–1. Finer: long-dated deep out-of-the-money puts price the jump to zero; fit η together with σ on the skew. |
-| **α, hazard exponent** | p(S) = p0 · (S / S_ref)^α, S_ref = conversion price. α < 0: credit risk rises as the share falls. | **0** (constant hazard) | Historical: regress log(spread) on log(S); the slope is α. Needs an **issuer-specific** spread history (CDS, bonds on TRACE); a rating index will not do. Implied: fit to the option skew together with σ (*Fit hedge model to smile + spread*, note 17; poorly identified, an order of magnitude). Typical values in the literature (Andersen–Buffum 2003): −1 to −2. |
+| **α, hazard exponent** | p(S) = p0 · (S / S_ref)^α, S_ref = conversion price. α < 0: credit risk rises as the share falls. | **0** (constant hazard) | Historical: regress log(spread) on log(S); the slope is α. Needs an **issuer-specific** spread history (CDS, bonds on TRACE); a rating index will not do. Implied: fit to the option skew together with σ (*Fit default to smile + spread*, note 17; poorly identified, an order of magnitude). Typical values in the literature (Andersen–Buffum 2003): −1 to −2. |
 
 **When they matter.** For a high-grade issuer such as Amazon (AA), default is remote: η, R
 and α barely move the price, and TF and the hedge model agree closely. For a high-yield
@@ -234,7 +234,7 @@ the implied spread assumes the vol is right. Desks fix the credit (CDS, straight
 comparables) and read the implied vol, or the other way round for an issuer without
 listed options.
 
-**Fit hedge model to smile + spread** (column 2, needs a snapshot with options) prices
+**Fit default to smile + spread** (column 2, needs a snapshot with options) prices
 the options in the hedge model with total default. It fits σ, the default intensity p0
 at the conversion price and its exponent α to the smile of the expiry nearest to the
 bond's horizon, and to the credit spread of column 3. It then puts the *Hedge model PDE*
@@ -245,6 +245,12 @@ hedge model part of the implied vol is the default jump, so pricing it with the
 surface's vol and the spread counts the default risk twice. The fitted σ is lower
 (AMZN 33.6% against 35.3%, ASTS 88.2% against 95.6% on 2026-12-21), and so is the
 price (ASTS: 91.28 against 96.57). Theory note 17.
+
+With the **Heston** volatility choice, the same button fits Heston and a constant
+default intensity together on every expiry. It then puts *Monte Carlo*, η = 1, α = 0,
+the fitted Heston parameters and the spread p (1 − R) in the form. Use it rather than
+the pure Heston fit whenever the model has defaults (theory note 18). Changing the
+snapshot or the volatility choice goes back to the pure Heston fit.
 
 **Example: Amazon 0.75% 2030 on 2026-12-11, hypothetical price 100** (TF, σ = 37.3%,
 r_c = 0.69%):
@@ -357,7 +363,7 @@ See [`library/README.md`](../../library/README.md). In short:
 | Limit | Effect | Planned |
 |---|---|---|
 | Triggers applied instantaneously (except in Monte Carlo) | The lattices and PDEs ignore the 20-of-30-day counts and the quarterly look-back; the Monte Carlo model counts them, with a regression bias of about 0.1–0.2 per 100 | Parity condition of the contingent conversion |
-| Local vol or Heston | Local vol: the long end is extrapolated, the forward smile flattens (soft call). Heston: Monte Carlo only, calibrated without default (double count with the hedge model's default). The trees and closed forms keep a flat σ; the joint vol–credit fit uses one constant σ on one expiry | Joint Heston + default calibration |
+| Local vol or Heston | Local vol: the long end is extrapolated, the forward smile flattens (soft call). Heston: Monte Carlo only; with default, a constant intensity only (α = 0). The trees and closed forms keep a flat σ; the hedge-model joint fit uses one constant σ on one expiry | Share-dependent intensity with Heston |
 | Deterministic rates; credit curve per rating bucket | Risk-free curve from government bonds (Treasury, ECB AAA), not OIS (SOFR, €STR); credit curve of the rating bucket (US-dollar indices, also for EUR issuers), not of the issuer; no rate–equity correlation | CDS or straight-bond spread curves; short-rate model |
 | Discrete dividends repeated from the last 12 months; protection as "no dividend" | See § 8 | Forecasts from announcements; κ as a state variable |
 | Borrow cost from put-call parity, floored at 0 | Funding basis of the options mixed with b | IB API rate |

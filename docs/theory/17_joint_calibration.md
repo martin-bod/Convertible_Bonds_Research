@@ -1,7 +1,7 @@
 # 17. Joint calibration of volatility and credit
 
-`cbresearch.calibration.joint` (`calibrate_hazard_model`). CB Pricer Arb: *Fit hedge
-model to smile + spread*.
+`cbresearch.calibration.joint` (`calibrate_hazard_model`). CB Pricer Arb: *Fit default to
+smile + spread*.
 
 ## Why calibrate both at once
 

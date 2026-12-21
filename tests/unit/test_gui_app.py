@@ -133,12 +133,23 @@ def test_arb_rate_curve_mode() -> None:
             _, local, _ = arb._build()
             assert local.local_vol is not None
         # Heston mode: the calibrated parameters go into the market (Monte Carlo)
+        from cbresearch.gui.service import Model
+
         heston = next(k for k, v in VOL_CHOICES.items() if v == "heston")
         arb.vars["vol_choice"].set(heston)
         if uses_local_vol(arb.snapshot, label):  # same condition: a calibrated surface
             _, hes, _ = arb._build()
             assert hes.heston is not None
             assert hes.local_vol is None
+            # the joint button, in Heston mode, fits Heston and the default together
+            from cbresearch.gui.library_service import heston_default_calibration
+
+            fit_hd = heston_default_calibration(arb.snapshot, 0.4, arb.snapshot.credit_spread)
+            arb._apply_heston_default(fit_hd)
+            assert arb._model_spec().model is Model.MONTE_CARLO
+            _, joint_market, _ = arb._build()
+            assert joint_market.heston is not None
+            assert joint_market.heston.rho == pytest.approx(fit_hd.params.rho)
         arb.vars["vol_choice"].set(label)
         # the joint fit puts the hedge model in the form
         from cbresearch.gui.library_service import calibrate, joint_calibration

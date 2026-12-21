@@ -29,7 +29,23 @@ Calibration
 volatilities of every slice of a :class:`~cbresearch.calibration.vol_surface.VolSurface`
 (whose volatilities are de-Americanised): one set of parameters for the whole
 surface, term structure included, unlike a flat or one-expiry volatility. The
-surface's rate and equity yield are used (no default risk in the options).
+surface's rate and equity yield are used.
+
+Heston with default
+-------------------
+With ``credit_spread`` given, the share also defaults, with a constant intensity
+``p`` and a jump to zero (the hedge model with ``η = 1``, ``α = 0``). Pre-default it
+drifts at ``r − y + p``, and a call pays only without default, so
+
+.. math:: C = e^{-rT}\,\mathbb{E}\big[(S_T - K)^+\mathbf 1_{τ > T}\big]
+            = C^{Heston}(K;\ r + p,\ y),
+
+the Heston call at the rate ``r + p``; puts follow by parity. ``p`` is fitted with
+the five Heston parameters, anchored to the spread as in
+:mod:`cbresearch.calibration.joint`: the objective adds
+``n w² (p(1 − R) − s)²`` (``credit_weight = w``; 0: the options alone). Without this
+joint fit, a Heston calibrated without default and priced with the hedge model's
+default counts the default risk twice.
 """
 
 import math
@@ -104,11 +120,15 @@ def heston_smile(
     surface: VolSurface,
     maturity: float,
     strikes: Sequence[float] | FloatArray,
+    hazard: float = 0.0,
 ) -> FloatArray:
-    """Black–Scholes implied volatilities of the model (spot, rate, yield of ``surface``)."""
+    """Black–Scholes implied volatilities of the model (spot, rate, yield of ``surface``).
+
+    ``hazard`` is a constant default intensity with a jump to zero (module docstring).
+    """
     k = np.asarray(strikes, dtype=np.float64)
     calls = heston_call_prices(
-        params, surface.spot, k, maturity, surface.rate, surface.equity_yield
+        params, surface.spot, k, maturity, surface.rate + hazard, surface.equity_yield
     )
     return black_scholes_call_vols(
         calls, surface.spot, k, maturity, surface.rate, surface.equity_yield
@@ -128,6 +148,16 @@ class HestonCalibration:
     """Root mean square vol error over all the fitted strikes (0.01 = 1 point)."""
     slice_rmse: tuple[float, ...]
     """The same per expiry."""
+    hazard: float = 0.0
+    """Constant default intensity fitted with the Heston parameters (0: none)."""
+    recovery: float = 0.0
+    market_spread: float | None = None
+    """Credit spread the hazard was anchored to (``None``: pure Heston)."""
+
+    @property
+    def implied_spread(self) -> float:
+        """Spread of the fitted hazard, ``p (1 − R)``."""
+        return self.hazard * (1.0 - self.recovery)
 
 
 def calibrate_heston(
@@ -135,8 +165,18 @@ def calibrate_heston(
     *,
     maturities: Sequence[float] | None = None,
     start: HestonParameters | None = None,
+    credit_spread: float | None = None,
+    recovery: float = 0.4,
+    credit_weight: float = 1.0,
 ) -> HestonCalibration:
-    """Fit the Heston parameters to the slices of ``surface`` (default: all)."""
+    """Fit the Heston parameters to the slices of ``surface`` (default: all).
+
+    With ``credit_spread`` a constant default intensity is fitted too, anchored to
+    the spread (module docstring).
+    """
+    with_default = credit_spread is not None
+    if with_default and not 0.0 <= recovery < 1.0:
+        raise ValidationError("recovery must lie in [0, 1)")
     chosen = [
         s
         for s in surface.slices
@@ -149,27 +189,40 @@ def calibrate_heston(
     if sum(len(v) for v in market) < 5:
         raise ValidationError("at least five quotes are needed for five parameters")
 
-    def smiles(p: HestonParameters) -> list[FloatArray]:
+    n_quotes = sum(len(v) for v in market)
+
+    def smiles(p: HestonParameters, hazard: float) -> list[FloatArray]:
         return [
-            heston_smile(p, surface, s.maturity, k) for s, k in zip(chosen, strikes, strict=True)
+            heston_smile(p, surface, s.maturity, k, hazard)
+            for s, k in zip(chosen, strikes, strict=True)
         ]
 
     def residuals(x: FloatArray) -> FloatArray:
-        p = HestonParameters(*(float(v) for v in x))
-        gaps = [np.nan_to_num(m - q, nan=0.5) for m, q in zip(smiles(p), market, strict=True)]
+        p = HestonParameters(*(float(v) for v in x[:5]))
+        hazard = float(x[5]) if with_default else 0.0
+        model = smiles(p, hazard)
+        gaps = [np.nan_to_num(m - q, nan=0.5) for m, q in zip(model, market, strict=True)]
+        if credit_spread is not None:
+            gap = hazard * (1.0 - recovery) - credit_spread
+            gaps.append(np.array([math.sqrt(n_quotes) * credit_weight * gap]))
         return np.concatenate(gaps)
 
     if start is None:
         atm = float(np.median(np.concatenate(market)))
         start = HestonParameters(atm**2, 2.0, atm**2, min(1.0, 2.0 * atm), -0.5)
     x0 = [start.v0, start.kappa, start.theta, start.xi, start.rho]
-    lo, hi = BOUNDS
+    lo, hi = list(BOUNDS[0]), list(BOUNDS[1])
+    scale = [0.02, 1.0, 0.02, 0.2, 0.2]
+    if credit_spread is not None:
+        x0.append(credit_spread / (1.0 - recovery))
+        lo.append(0.0)
+        hi.append(2.0)
+        scale.append(0.02)
     x0 = [min(max(v, a), b) for v, a, b in zip(x0, lo, hi, strict=True)]
-    fit = least_squares(
-        residuals, np.array(x0), bounds=(lo, hi), x_scale=[0.02, 1.0, 0.02, 0.2, 0.2]
-    )
-    params = HestonParameters(*(float(v) for v in fit.x))
-    model = smiles(params)
+    fit = least_squares(residuals, np.array(x0), bounds=(lo, hi), x_scale=scale)
+    params = HestonParameters(*(float(v) for v in fit.x[:5]))
+    hazard = float(fit.x[5]) if with_default else 0.0
+    model = smiles(params, hazard)
     errs = [m - q for m, q in zip(model, market, strict=True)]
     rmse = float(np.sqrt(np.nanmean(np.concatenate(errs) ** 2)))
     return HestonCalibration(
@@ -180,6 +233,9 @@ def calibrate_heston(
         model_vols=tuple(model),
         rmse=rmse,
         slice_rmse=tuple(float(np.sqrt(np.nanmean(e**2))) for e in errs),
+        hazard=hazard,
+        recovery=recovery if with_default else 0.0,
+        market_spread=credit_spread,
     )
 
 
