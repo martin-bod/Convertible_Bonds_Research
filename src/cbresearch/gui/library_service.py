@@ -6,13 +6,11 @@ the model of :mod:`cbresearch.gui.service`, and compares with a market price
 through the implied volatility and implied credit spread.
 """
 
-from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
 
-from scipy.optimize import brentq
-
+from cbresearch.calibration import ImpliedCarry, VolSurface, convertible_horizon, solve_bracket
 from cbresearch.core.exceptions import ValidationError
 from cbresearch.gui.service import MarketInputs, ModelSpec, price
 from cbresearch.instruments import ConvertibleBond
@@ -30,6 +28,7 @@ MARKET_DATA = LIBRARY.parent / "data" / "market"
 """Folder of saved market snapshots (``<project>/data/market``)."""
 
 VOL_CHOICES: dict[str, VolChoice] = {
+    "Calibrated surface (conversion price, bond horizon)": "surface",
     "Implied at the conversion price": "conversion",
     "Implied at the money": "atm",
     "Historical 1 year": "historical",
@@ -136,8 +135,10 @@ def input_gaps(snap: MarketSnapshot | None, borrow_cost: str, market_price: str)
     gaps = {}
     if snap is not None and not snap.options:
         gaps["volatility"] = "no listed options: historical volatility used"
-    if borrow_cost.strip() in ("", "0", "0.0"):
-        gaps["borrow_cost"] = "borrow cost is set by hand (never in a snapshot)"
+    if snap is not None and calibrate(snap).carry is not None:
+        gaps["borrow_cost"] = "estimated from put-call parity (floored at 0): check"
+    elif borrow_cost.strip() in ("", "0", "0.0"):
+        gaps["borrow_cost"] = "borrow cost is set by hand (not in this snapshot)"
     if not market_price.strip():
         gaps["market_price"] = "market price needed for rich/cheap and implied values"
     return gaps
@@ -159,24 +160,72 @@ def download_snapshot(terms: TermSheet, folder: Path = MARKET_DATA) -> tuple[Mar
     return snap, snap.save(snapshot_path(terms.id, snap.as_of, folder))
 
 
+@dataclass(frozen=True, slots=True)
+class SnapshotCalibration:
+    """What :mod:`cbresearch.calibration` reads from a snapshot's options."""
+
+    carry: ImpliedCarry | None
+    """Put-call parity on the longest expiry with puts (``None`` without puts)."""
+    surface: VolSurface | None
+    """Implied volatility surface (``None`` without enough usable options)."""
+    borrow_cost: float | None
+    """``max(y − q, 0)`` (``None`` without puts)."""
+
+
+_CALIBRATIONS: dict[tuple[str, str, int, int, float], SnapshotCalibration] = {}
+
+
+def calibrate(snap: MarketSnapshot) -> SnapshotCalibration:
+    """Calibrate a snapshot once (a few seconds), then serve it from a cache."""
+    key = (snap.ticker, snap.as_of, len(snap.options), len(snap.puts), snap.spot)
+    if key not in _CALIBRATIONS:
+        carry = snap.implied_carry()
+        try:
+            surface = snap.vol_surface(carry) if snap.options else None
+        except ValidationError:  # too few usable quotes on every expiry
+            surface = None
+        _CALIBRATIONS[key] = SnapshotCalibration(
+            carry, surface, snap.implied_borrow_cost(carry) if carry is not None else None
+        )
+    return _CALIBRATIONS[key]
+
+
+def bond_horizon(snap: MarketSnapshot, terms: TermSheet) -> float:
+    """Horizon of the embedded option (first put, else maturity) from the snapshot date."""
+    return convertible_horizon(terms.to_bond(snap.valuation_date))
+
+
 def market_inputs(snap: MarketSnapshot, terms: TermSheet, vol: VolChoice) -> MarketInputs:
     """Form values of the market frame from a snapshot.
 
     The dividend yield is the one to price with given the bond's dividend
-    protection (:meth:`TermSheet.priced_dividend_yield`).
+    protection (:meth:`TermSheet.priced_dividend_yield`). With ``vol="surface"`` the
+    volatility is the calibrated surface at the conversion price and the bond's
+    horizon. The borrow cost is the one implied by put-call parity when the
+    snapshot has puts, else 0.
     """
-    md = snap.to_market_data(terms.conversion_price, vol)
+    cal = calibrate(snap)
+    if vol == "surface" and cal.surface is not None:
+        sigma: VolChoice | float = cal.surface.vol(
+            terms.conversion_price, bond_horizon(snap, terms)
+        )
+    else:
+        # no surface: the single-expiry reading (historical without options)
+        sigma = "conversion" if vol == "surface" else vol
+    md = snap.to_market_data(terms.conversion_price, sigma)
     q = terms.priced_dividend_yield(md.dividend_yield)
-    return MarketInputs(md.spot, md.volatility, md.rate, q, md.credit_spread)
+    b = cal.borrow_cost or 0.0
+    return MarketInputs(md.spot, md.volatility, md.rate, q, md.credit_spread, b)
 
 
 def snapshot_rows(snap: MarketSnapshot, terms: TermSheet) -> list[tuple[str, str]]:
     """Where the market data comes from, for display."""
     kc = terms.conversion_price
+    expiries = sorted({o.expiry for o in snap.options})
     rows = [
         ("Snapshot date", snap.as_of),
-        ("Options expiry", snap.option_expiry or "none"),
-        ("Usable calls", str(len(snap.options))),
+        ("Options expiries", f"{len(expiries)}, last {snap.option_expiry or 'none'}"),
+        ("Usable calls / puts", f"{len(snap.options)} / {len(snap.puts)}"),
         ("Rate source", snap.rate_source),
         ("Credit source", snap.credit_source),
         ("Trailing dividend yield", f"{snap.dividend_yield:.2%}"),
@@ -185,6 +234,25 @@ def snapshot_rows(snap: MarketSnapshot, terms: TermSheet) -> list[tuple[str, str
     if not snap.options:
         rows.append(("Implied vol", "no listed options: historical vol used"))
     else:
+        cal = calibrate(snap)
+        horizon = bond_horizon(snap, terms)
+        if cal.surface is not None:
+            rows.append(
+                (
+                    f"Surface vol @ conversion price, {horizon:.2f} y",
+                    f"{cal.surface.vol(kc, horizon):.2%}",
+                )
+            )
+            if cal.surface.calendar_violations():
+                rows.append(("Surface check", "calendar arbitrage in the quotes"))
+        if cal.carry is not None:
+            rows += [
+                (
+                    f"Parity q + b ({cal.carry.maturity:.2f} y, {len(cal.carry.strikes)} strikes)",
+                    f"{cal.carry.equity_yield:+.2%} ± {cal.carry.dispersion:.2%}",
+                ),
+                ("Implied borrow cost (floored at 0)", f"{cal.borrow_cost or 0.0:.2%}"),
+            ]
         rows += [
             ("Implied vol @ conversion price", f"{snap.volatility('conversion', kc):.2%}"),
             ("Implied vol ATM", f"{snap.volatility('atm', kc):.2%}"),
@@ -242,14 +310,6 @@ def clean_price(bond: ConvertibleBond, market: MarketData, spec: ModelSpec) -> f
     return r.price - r.accrued_interest
 
 
-def _solve(f: Callable[[float], float], lo: float, hi: float) -> float | None:
-    """Root of ``f`` in ``[lo, hi]``, or ``None`` if ``f`` does not change sign."""
-    f_lo, f_hi = f(lo), f(hi)
-    if f_lo * f_hi > 0:
-        return None
-    return float(brentq(f, lo, hi, xtol=1e-6))
-
-
 def compare(
     bond: ConvertibleBond, market: MarketData, spec: ModelSpec, market_price: float
 ) -> Comparison:
@@ -257,13 +317,17 @@ def compare(
     if market_price <= 0:
         raise ValidationError("the market price must be positive")
     model = clean_price(bond, market, spec)
-    vol = _solve(
-        lambda v: clean_price(bond, replace(market, volatility=v), spec) - market_price, 0.01, 2.0
+    vol = solve_bracket(
+        lambda v: clean_price(bond, replace(market, volatility=v), spec) - market_price,
+        0.01,
+        2.0,
+        xtol=1e-6,
     )
-    spread = _solve(
+    spread = solve_bracket(
         lambda c: clean_price(bond, replace(market, credit_spread=c), spec) - market_price,
         0.0,
         0.30,
+        xtol=1e-6,
     )
     return Comparison(market_price, model, vol, spread)
 
@@ -274,9 +338,12 @@ __all__ = [
     "VERIFY_TARGETS",
     "VOL_CHOICES",
     "Comparison",
+    "SnapshotCalibration",
     "VerifyMap",
     "bond_at",
     "bond_choices",
+    "bond_horizon",
+    "calibrate",
     "compare",
     "download_snapshot",
     "input_gaps",

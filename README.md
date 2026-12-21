@@ -21,11 +21,12 @@ mathematical correctness, numerical stability, convergence and reproducibility.
 |---|-------|--------|
 | 8 | AFV (2003) hedge model: Poisson default, share jump η, recovery R of the face or of the bond component, hazard rate p(S) = p0 (S/S_ref)^α | `cbresearch.pricing.credit` |
 
-## Hedging — Version 3
+## Hedging and calibration — Version 3
 
 | # | Tool | Module |
 |---|------|--------|
 | 9 | Delta-hedge simulator: value surface from one PDE solve, GBM scenarios with optional Poisson default, carry, borrow fee, trading costs, exercise, P&L attribution (theta, gamma, carry, costs, default) and break-even volatility | `cbresearch.hedging` |
+| 10 | Calibration: implied volatility surface from listed calls and puts (American CRR), equity carry and borrow cost from put-call parity, volatility of a convertible (conversion price, bond horizon), volatility / spread / hazard rate implied by a market price | `cbresearch.calibration` |
 
 ```python
 from cbresearch.hedging import ValueSurface, simulate_paths, hedge_times, delta_hedge, HedgeCosts
@@ -140,7 +141,7 @@ from, how to calibrate it and where it is saved.
 
 * [`docs/theory/`](docs/theory/index.md): one note per model (conventions, bond floor,
   Black–Scholes approximation, CRR, trinomial, Tsiveriotis–Fernandes, TF PDE, Greeks,
-  convergence, AFV hedge model, delta hedging).
+  convergence, AFV hedge model, delta hedging, calibration).
 * `notebooks/00_introduction/00_model_comparison.ipynb`: all models side by side, and why their
   prices differ (contract features, credit treatment, numerical error).
 * `notebooks/01_*` to `notebooks/06_*`, `notebooks/08_credit_models/` and

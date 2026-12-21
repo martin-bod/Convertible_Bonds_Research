@@ -66,7 +66,10 @@ def test_market_from_snapshot(tmp_path: Path) -> None:
         0.39 + (terms.conversion_price - 250) / 100 * (0.37 - 0.39)
     )
     assert market_inputs(snap, terms, "historical").volatility == 0.34
-    assert dict(snapshot_rows(snap, terms))["Usable calls"] == "2"
+    assert dict(snapshot_rows(snap, terms))["Usable calls / puts"] == "2 / 0"
+    # two quotes only: no surface, the surface choice falls back to the conversion price
+    assert market_inputs(snap, terms, "surface").volatility == m.volatility
+    assert m.borrow_cost == 0.0
     snap.save(tmp_path / f"{BOND}_2026-12-11.json")
     snap.save(tmp_path / f"{BOND}_2026-12-12.json")
     assert [p.stem[-10:] for p in saved_snapshots(BOND, tmp_path)] == ["2026-12-12", "2026-12-11"]

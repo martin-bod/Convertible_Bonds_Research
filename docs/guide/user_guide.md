@@ -53,10 +53,13 @@ Both share the same pricing back end, so a price in one is reproducible in the o
 3. **Market data** (column 2):
    - pick a saved **snapshot**, or press **Download today** (Yahoo + FRED; saved in
      `data/market/`);
-   - pick the **volatility**: implied at the conversion price (recommended),
-     implied at the money, or 1-year historical.
+   - pick the **volatility**: calibrated surface at the conversion price and the bond's
+     horizon (recommended, default), implied at the conversion price or at the money on
+     the longest expiry, or 1-year historical.
 4. **Market** (column 3): the fields filled by the snapshot stay editable. The **borrow
-   cost b** is never filled by a snapshot: it is set by hand.
+   cost b** is filled with the estimate from put-call parity when the snapshot has puts
+   (snapshots downloaded since the calibration release), and stays yellow until checked;
+   otherwise it is set by hand.
 5. **Market price** (optional): a *clean* price per 100 of nominal. *Price* then adds a
    "Market comparison" section (§ 7).
 6. **Parameter set**: **Save as…** keeps every choice under a name, **Load** brings it
@@ -70,8 +73,8 @@ Both share the same pricing back end, so a price in one is reproducible in the o
   yield ← dividend protection, recovery R ← seniority), with black text on the yellow;
   a drop-down menu concerned (conversion mode ← conversion period) gets a ⚠ before its
   label;
-- inputs still waiting for you: borrow cost left at 0, empty market price, volatility
-  that fell back to the historical one (no listed options).
+- inputs still waiting for you: borrow cost left at 0 or estimated from put-call parity,
+  empty market price, volatility that fell back to the historical one (no listed options).
 
 Below the term summary, **To verify** lists every `to_verify` entry with its reason and
 **Input needed** lists the missing inputs. A highlight disappears when the entry is
@@ -90,25 +93,34 @@ the hedger follows `dS/S = (r − q − b) dt + σ dW`; in the hedge model it al
 | Input | Role in the model | Liquid underlying | Illiquid underlying | Saved in |
 |---|---|---|---|---|
 | **Spot S** | Conversion value κS | Yahoo (last close) | Same, or a hand-set price | snapshot, set |
-| **Volatility σ** | Value of the conversion option. The dominant input. | Option-implied, **at the conversion price**, longest expiry before the bond maturity (Yahoo has no options on European stocks: historical vol is then used) | Historical vol (often too low for a CB), implied vol of comparable issuers, or the **vol implied by the CB price** | snapshot, set |
+| **Volatility σ** | Value of the conversion option. The dominant input. | **Calibrated surface** (calls and puts, up to 6 expiries before the bond maturity, American implied vols) read at the **conversion price** and the bond's **horizon** (first put, else maturity; flat beyond the last expiry). Yahoo has no options on European stocks: historical vol is then used | Historical vol (often too low for a CB), implied vol of comparable issuers, or the **vol implied by the CB price** | snapshot, set |
 | **Risk-free rate r** | Discounting and share drift | USD: Treasury yields from Yahoo (13 weeks, 5 years, 10 years); EUR: ECB AAA euro-area spot curve; interpolated at maturity | Same | snapshot, set |
 | **Dividend yield q** | Drift r − q − b | Trailing 12-month dividends / spot, then adjusted for the dividend protection (§ 8) | Same, corrected for announcements | snapshot, set |
 | **Credit spread r_c** | Bond floor, TF cash component, hazard rate p0 = r_c / (1 − R) | ICE BofA OAS of the rating bucket (FRED) | Issuer's straight bonds (TRACE), CDS, rating plus an adjustment, or the **spread implied by the CB price** | snapshot, set |
-| **Borrow cost b** | Drift r − q − b, like an extra dividend. Does not affect the bond floor. | General collateral, about 0.25–0.5% | Prime broker or Interactive Brokers: often 2–20%, **decisive** | set only (hand-set) |
+| **Borrow cost b** | Drift r − q − b, like an extra dividend. Does not affect the bond floor. | **Put-call parity** of the longest expiry with puts: `b = max(y − q, 0)` (§ 4.1) | Prime broker or Interactive Brokers: often 2–20%, **decisive** | snapshot (estimate), set |
 | **Market price** | Comparison only | TRACE, broker | Same | set |
 
 **Orders of magnitude, Amazon 0.75% 2030 on 2026-12-11 (TF PDE):** +1 vol point ≈ +0.52 of
 price; +1% borrow cost ≈ −1.0; +1 bp of spread ≈ −0.019.
 
 **Choosing the volatility.** A convertible is a long-dated option, out of the money at
-issue. The implied vol *at the conversion price*, on the longest available expiry, is the
-right reference. At-the-money vol often overstates it because of the skew. Historical vol
-is a fallback, not a reference.
+issue. The implied vol *at the conversion price* and at the bond's horizon is the right
+reference: the calibrated surface reads it there (`cbresearch.calibration`, theory note
+11). At-the-money vol often overstates it because of the skew. Historical vol is a
+fallback, not a reference. The snapshot panel shows the surface vol, a *calendar
+arbitrage* warning when the quotes make the total variance fall between two expiries,
+and the single-expiry readings for comparison.
 
-**Borrow cost hidden in option prices.** Snapshot implied vols are computed with q = the
-dividend yield and b = 0. For a hard-to-borrow stock the borrow cost is already in the
-option prices, which biases the implied vol. Extracting b from put-call parity is
-planned.
+**Borrow cost from put-call parity.** Listed options are hedged with the same shares, so
+their prices carry the same `q + b`. For each strike near the money, the yield `y` at
+which the American implied vols of the call and of the put agree is found (a European
+reading of American quotes mistakes the early-exercise premium of the put for carry). The
+median over strikes is shown as *Parity q + b* with its dispersion, and
+`b = max(y − q, 0)`. Parity only measures `r − y`: with `r` from the Treasury curve, the
+premium of the options' funding rate over Treasuries lands in `y`. On an easy-to-borrow
+stock `y − q` can therefore come out slightly negative (Amazon, December 2026: −0.57%),
+which is not a borrow cost; it is floored at 0. On a hard-to-borrow stock the estimate is
+the useful order of magnitude: still confirm it with a prime broker quote.
 
 ### 4.2 Hedge model (AFV 2003, Poisson default)
 
@@ -148,7 +160,7 @@ Every time the bond changes in CB Pricer Arb:
 - model TF PDE 800 × 500;
 - hedge model: η = 1, R from the seniority (`rank` in the term sheet), α = 0, basis `face`;
 - borrow cost 0, market price empty, note empty;
-- most recent snapshot, which fills S, σ, r, q and r_c.
+- most recent snapshot, which fills S, σ, r, q and r_c, and b when it has puts.
 
 **Load** on a saved parameter set replaces all of these.
 
@@ -171,8 +183,8 @@ credit_spread, borrow_cost), `market_price`, `model` (model, numerical settings,
 recovery basis), `conversion_mode`, `vol_choice`, `snapshot`, `note`, `updated`.
 
 **Rules:**
-- picking another snapshot or volatility type updates S, σ, r, q and r_c, **never** the
-  borrow cost;
+- picking another snapshot or volatility type updates S, σ, r, q and r_c, and the
+  borrow cost only when the snapshot has puts (its put-call parity estimate);
 - values are saved as shown in the form (for example σ = 37.3025%);
 - the JSON file can be edited by hand. A missing key takes its default and an unknown
   key is ignored;
@@ -253,9 +265,9 @@ See [`library/README.md`](../../library/README.md). In short:
 | Limit | Effect | Planned |
 |---|---|---|
 | Contingent conversion ignored or bounded | Bracketed between *any time* and *free period* | Conversion barrier in the PDE |
-| Flat vol, flat rate and credit curves | Skew and term structure ignored | Vol surface, curves |
+| Flat vol in the pricers, flat rate and credit curves | The surface is read at one point (conversion price, horizon); no local or stochastic vol | Local vol in the PDE; rate and credit curves |
 | Dividends as a continuous yield, no protection | See § 8 | Discrete dividends, protection clause |
-| Borrow cost set by hand | — | IB API rate; implied b from put-call parity |
+| Borrow cost from put-call parity, floored at 0 | Funding basis of the options mixed with b | IB API rate |
 | No automatic market price | Typed in | TRACE |
 | Event-driven clauses (cleanup call, fundamental-change put, make-whole) | Not modelled | Make-whole as a scenario |
 | No hedging P&L in the GUI | The comparison is static in CB Pricer Arb | Simulator available in the library (`cbresearch.hedging`, notebook 12); GUI tab to come |

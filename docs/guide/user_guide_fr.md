@@ -43,10 +43,13 @@ Installation des dépendances optionnelles : `pip install -e ".[gui,market]"`.
 3. **Données de marché** (colonne 2) :
    - choisis un **snapshot** enregistré, ou clique sur **Download today** pour télécharger
      les données Yahoo + FRED, qui sont enregistrées dans `data/market/` ;
-   - choisis la **volatilité** : implicite au prix de conversion (recommandé), implicite
-     ATM, ou historique 1 an.
+   - choisis la **volatilité** : surface calibrée au prix de conversion et à l'horizon de
+     l'obligation (recommandé, par défaut), implicite au prix de conversion ou ATM sur
+     l'échéance la plus longue, ou historique 1 an.
 4. **Marché** (colonne 3) : les champs remplis par le snapshot restent modifiables.
-   Le **coût d'emprunt b** n'est jamais rempli par un snapshot : il se saisit à la main.
+   Le **coût d'emprunt b** est rempli avec l'estimation tirée de la parité put-call quand
+   le snapshot contient des puts (snapshots téléchargés depuis la version calibration),
+   et reste en jaune tant qu'il n'est pas vérifié ; sinon il se saisit à la main.
 5. **Prix de marché** (facultatif) : un prix *clean* pour 100 de nominal. *Price* ajoute
    alors la section « Market comparison » (§ 6).
 6. **Jeu de paramètres** : **Save as…** enregistre tous les choix sous un nom, **Load** les
@@ -60,8 +63,9 @@ Installation des dépendances optionnelles : `pip install -e ".[gui,market]"`.
   protection, recouvrement R ← séniorité), avec le texte en noir sur le jaune ; un menu
   déroulant concerné (mode de conversion ← période de conversion) reçoit un ⚠ devant son
   libellé ;
-- les saisies qui t'attendent : coût d'emprunt laissé à 0, prix de marché vide, vol
-  remplacée par la vol historique faute d'options listées.
+- les saisies qui t'attendent : coût d'emprunt laissé à 0 ou estimé par la parité
+  put-call, prix de marché vide, vol remplacée par la vol historique faute d'options
+  listées.
 
 Sous le résumé des termes, **To verify** liste chaque entrée de `to_verify` avec sa
 raison, et **Input needed** les saisies manquantes. Le jaune disparaît quand l'entrée est
@@ -80,25 +84,35 @@ couvreur est `dS/S = (r − q − b) dt + σ dW`. Avec le hedge model, l'action 
 | Paramètre | Rôle dans le modèle | Sous-jacent liquide | Sous-jacent peu liquide | Enregistré dans |
 |---|---|---|---|---|
 | **Spot S** | Valeur de conversion κS | Yahoo (clôture) | Idem, ou prix du jour saisi | snapshot, jeu |
-| **Volatilité σ** | Valeur de l'option de conversion. Paramètre dominant. | Implicite des options, **au prix de conversion**, échéance la plus proche de celle de la CB | Vol historique (souvent sous-estimée pour la CB), vol d'émetteurs comparables, ou **vol implicite tirée du prix de la CB** | snapshot, jeu |
+| **Volatilité σ** | Valeur de l'option de conversion. Paramètre dominant. | **Surface calibrée** (calls et puts, jusqu'à 6 échéances avant la maturité de la CB, vols implicites américaines) lue au **prix de conversion** et à l'**horizon** de la CB (premier put, sinon maturité ; plate au-delà de la dernière échéance). Pas d'options Yahoo sur les actions européennes : vol historique | Vol historique (souvent sous-estimée pour la CB), vol d'émetteurs comparables, ou **vol implicite tirée du prix de la CB** | snapshot, jeu |
 | **Taux sans risque r** | Actualisation, tendance de l'action | USD : Treasuries Yahoo (13 semaines, 5 ans, 10 ans) ; EUR : courbe AAA zone euro de la BCE ; interpolés à l'échéance | Idem | snapshot, jeu |
 | **Rendement du dividende q** | Tendance r − q − b | Dividendes des 12 derniers mois / spot | Idem, corrigé des annonces | snapshot, jeu |
 | **Spread de crédit r_c** | Plancher obligataire, partie cash du TF, intensité de défaut p0 = r_c/(1 − R) | Indice FRED ICE BofA OAS de la catégorie de notation | Obligations classiques de l'émetteur (TRACE), CDS, notation + ajustement, ou **spread implicite tiré du prix de la CB** | snapshot, jeu |
-| **Coût d'emprunt b** | Tendance r − q − b, comme un dividende supplémentaire. N'affecte pas le plancher. | Taux de prêt général, environ 0,25–0,5 % | Prime broker ou IB : souvent 2 à 20 %, **décisif** | jeu seulement (saisie manuelle) |
+| **Coût d'emprunt b** | Tendance r − q − b, comme un dividende supplémentaire. N'affecte pas le plancher. | **Parité put-call** de l'échéance la plus longue avec des puts : `b = max(y − q, 0)` (§ 4.1) | Prime broker ou IB : souvent 2 à 20 %, **décisif** | snapshot (estimation), jeu |
 | **Prix de marché** | Comparaison seulement | TRACE, broker | Idem | jeu |
 
 **Ordres de grandeur sur la CB Amazon au 11/12/2026 (TF PDE)** : +1 point de vol ≈ +0,52
 de prix. +1 % de coût d'emprunt ≈ −1,0. +1 bp de spread ≈ −0,019.
 
 **Choisir la vol.** Une CB est une option longue, en dehors de la monnaie à l'émission.
-La vol implicite *au prix de conversion*, sur l'échéance la plus longue disponible, est
-donc la bonne référence. La vol ATM surestime souvent à cause du skew. La vol historique
-est un repli, pas une référence.
+La vol implicite *au prix de conversion* et à l'horizon de la CB est donc la bonne
+référence : la surface calibrée la lit à cet endroit (`cbresearch.calibration`, note
+théorique 11). La vol ATM surestime souvent à cause du skew. La vol historique est un
+repli, pas une référence. Le panneau du snapshot affiche la vol de surface, une alerte
+*calendar arbitrage* quand les cotations font baisser la variance totale entre deux
+échéances, et les lectures sur une seule échéance pour comparaison.
 
-**Le coût d'emprunt dans les options.** Les vols implicites du snapshot sont calculées
-avec q = dividende et b = 0. Si le titre est difficile à emprunter, ce coût est déjà dans
-le prix des options, et la vol implicite est alors biaisée. Il faudra extraire b de la
-parité put-call (amélioration prévue).
+**Le coût d'emprunt par la parité put-call.** Les options cotées se couvrent avec les
+mêmes actions : leur prix contient donc le même `q + b`. Pour chaque strike proche de la
+monnaie, on cherche le rendement `y` qui égalise les vols implicites américaines du call et
+du put (une lecture européenne de cotations américaines prend la prime d'exercice anticipé
+du put pour du portage). La médiane sur les strikes est affichée en *Parity q + b* avec sa
+dispersion, et `b = max(y − q, 0)`. La parité ne mesure que `r − y` : avec `r` pris sur la
+courbe Treasury, l'écart entre le taux de financement des options et les Treasuries se
+retrouve dans `y`. Sur un titre facile à emprunter, `y − q` peut donc être légèrement
+négatif (Amazon, décembre 2026 : −0,57 %), ce qui n'est pas un coût d'emprunt : il est
+ramené à 0. Sur un titre difficile à emprunter, l'estimation donne le bon ordre de
+grandeur : à confirmer quand même par une cotation de prime broker.
 
 ### 3.2 Hedge model (AFV, défaut de Poisson)
 
@@ -138,7 +152,7 @@ qui change. Le paramètre crédit vraiment observable reste le spread.
 - modèle TF PDE 800 × 500 ;
 - hedge model : η = 1, R selon la séniorité (`rank` du term sheet), α = 0, base `face` ;
 - coût d'emprunt 0, prix de marché vide, note vide ;
-- snapshot le plus récent : il remplit spot, σ, r, q et r_c.
+- snapshot le plus récent : il remplit spot, σ, r, q et r_c, et b s'il contient des puts.
 
 Un jeu de paramètres enregistré remplace toutes ces valeurs quand on clique sur **Load**.
 
@@ -162,8 +176,9 @@ credit_spread, borrow_cost), `market_price`, `model` (modèle, réglages numéri
 α, base de recouvrement), `conversion_mode`, `vol_choice`, `snapshot`, `note`, `updated`.
 
 **Règles :**
-- choisir un autre snapshot ou un autre type de vol met à jour spot, σ, r, q et r_c,
-  **jamais** le coût d'emprunt ;
+- choisir un autre snapshot ou un autre type de vol met à jour spot, σ, r, q et r_c, et
+  le coût d'emprunt seulement si le snapshot contient des puts (estimation par la parité
+  put-call) ;
 - les valeurs sont enregistrées telles qu'affichées dans le formulaire, par exemple
   37,3025 % pour σ ;
 - le fichier JSON se modifie aussi à la main. Une clé manquante prend sa valeur par
@@ -243,9 +258,9 @@ Voir [`library/README.md`](../../library/README.md) (en anglais). En résumé :
 | Limite | Effet | Prévu |
 |---|---|---|
 | Conversion contingente ignorée ou approchée | Encadrement entre *any time* et *free period* | Barrière de conversion dans la PDE |
-| Vol plate, courbes de taux et de crédit plates | Skew et structure par terme ignorés | Surface de vol, courbes |
+| Vol plate dans les pricers, courbes de taux et de crédit plates | La surface est lue en un point (prix de conversion, horizon) ; pas de vol locale ni stochastique | Vol locale dans la PDE ; courbes de taux et de crédit |
 | Dividendes en rendement continu, sans protection | Voir § 7 | Dividendes discrets, clause de protection |
-| Coût d'emprunt saisi à la main | — | Taux IB via l'API, b implicite par parité put-call |
+| Coût d'emprunt par la parité put-call, plancher à 0 | Le financement des options se mélange à b | Taux IB via l'API |
 | Pas de prix de marché automatique | Saisie manuelle | TRACE |
 | Clauses événementielles (cleanup call, put sur changement de contrôle, make-whole) | Non modélisées | Make-whole en scénario |
 | Pas de P&L de couverture dans la GUI | La comparaison reste statique dans CB Pricer Arb | Simulateur disponible dans la bibliothèque (`cbresearch.hedging`, notebook 12) ; onglet GUI à venir |

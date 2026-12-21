@@ -1,9 +1,12 @@
 """Market snapshot of a convertible's underlying from free sources.
 
 * **Share** (Yahoo Finance, via ``yfinance``): last close, trailing dividends,
-  one-year historical volatility and listed call options. Implied volatilities
-  are recomputed from bid/ask mids with :func:`implied_volatility` instead of
-  using the values Yahoo publishes.
+  one-year historical volatility and listed calls and puts on several expiries up
+  to the bond maturity. Implied volatilities are recomputed from bid/ask mids with
+  :func:`implied_volatility` instead of using the values Yahoo publishes; the
+  calibrated surface and the borrow cost implied by put-call parity come from
+  :mod:`cbresearch.calibration` (:meth:`MarketSnapshot.vol_surface`,
+  :meth:`MarketSnapshot.implied_carry`).
 * **Rates** (Yahoo Finance): US Treasury yields ``^IRX`` (13 weeks), ``^FVX``
   (5 years) and ``^TNX`` (10 years), interpolated at the bond maturity.
 * **Credit** (FRED, no API key): ICE BofA US Corporate option-adjusted spread
@@ -28,6 +31,9 @@ from typing import Any, Literal
 
 import numpy as np
 
+from cbresearch.calibration.carry import ImpliedCarry, implied_carry
+from cbresearch.calibration.vanilla import OptionKind, implied_vol
+from cbresearch.calibration.vol_surface import VolSurface
 from cbresearch.core.exceptions import ValidationError
 from cbresearch.instruments.schedule import year_fraction
 from cbresearch.market.market_data import MarketData
@@ -46,7 +52,7 @@ FRED_OAS = {
 }
 """FRED series of the ICE BofA US option-adjusted spread, by rating bucket."""
 
-VolChoice = Literal["conversion", "atm", "historical"]
+VolChoice = Literal["surface", "conversion", "atm", "historical"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,26 +87,105 @@ class MarketSnapshot:
     credit_spread: float
     credit_source: str
     option_expiry: str | None
+    """Longest expiry not after the bond maturity (the single-expiry vol choices)."""
     options: list[OptionQuote] = field(default_factory=list)
+    """Calls, possibly on several expiries."""
     currency: str = "USD"
     rate_source: str = "US Treasury yields (Yahoo)"
+    puts: list[OptionQuote] = field(default_factory=list)
+    """Puts on the same expiries (empty in snapshots saved before puts were kept)."""
 
     def implied_vol_at(self, strike: float) -> float:
-        """Implied volatility at ``strike``, linear in strike, flat outside the quotes."""
-        if not self.options:
+        """Implied vol of the longest expiry at ``strike``, linear in strike, flat outside."""
+        quotes = [o for o in self.options if o.expiry == self.option_expiry] or self.options
+        if not quotes:
             raise ValidationError("no option quotes in the snapshot")
-        strikes = np.array([o.strike for o in self.options])
-        vols = np.array([o.implied_vol for o in self.options])
-        return float(np.interp(strike, strikes, vols))
+        strikes = np.array([o.strike for o in quotes])
+        vols = np.array([o.implied_vol for o in quotes])
+        order = np.argsort(strikes)
+        return float(np.interp(strike, strikes[order], vols[order]))
 
-    def volatility(self, choice: VolChoice, conversion_price: float) -> float:
-        """Volatility for pricing: implied at the conversion price, ATM, or historical.
+    @property
+    def valuation_date(self) -> date:
+        """``as_of`` as a date."""
+        return date.fromisoformat(self.as_of)
 
-        Without listed options (``options`` empty) the implied choices fall back
-        to the historical volatility.
+    def quotes_by_expiry(self) -> dict[float, tuple[dict[float, float], dict[float, float]]]:
+        """Maturity (years) → (call mids, put mids), each ``strike → mid``."""
+        out: dict[float, tuple[dict[float, float], dict[float, float]]] = {}
+        for book, side in ((self.options, 0), (self.puts, 1)):
+            for o in book:
+                t = year_fraction(self.valuation_date, date.fromisoformat(o.expiry))
+                if t <= 0.0:
+                    continue
+                out.setdefault(t, ({}, {}))[side][o.strike] = o.mid
+        return dict(sorted(out.items()))
+
+    def implied_carry(self, *, american: bool = True, n_steps: int = 100) -> ImpliedCarry | None:
+        """Equity yield ``q + b`` from put-call parity on the longest expiry with puts.
+
+        ``None`` when the snapshot has no usable call/put pair.
         """
-        if choice in ("conversion", "atm") and not self.options:
+        for t, (calls, puts) in reversed(self.quotes_by_expiry().items()):
+            if not puts:
+                continue
+            try:
+                return implied_carry(
+                    calls, puts, self.spot, t, self.rate, american=american, n_steps=n_steps
+                )
+            except ValidationError:
+                continue
+        return None
+
+    def implied_borrow_cost(
+        self, carry: ImpliedCarry | None = None, *, american: bool = True
+    ) -> float | None:
+        """Borrow cost ``b = max(y − q, 0)`` implied by put-call parity.
+
+        ``q`` is the trailing dividend yield. Parity only measures ``r − y``: with
+        ``r`` from the Treasury curve, the premium of the options' funding rate over
+        Treasuries also lands in ``y`` and can make ``y − q`` negative, which is not a
+        borrow cost; it is then floored at 0 (general collateral). ``None`` without a
+        usable call/put pair.
+        """
+        c = carry if carry is not None else self.implied_carry(american=american)
+        return None if c is None else max(c.borrow_cost(self.dividend_yield), 0.0)
+
+    def vol_surface(
+        self,
+        carry: ImpliedCarry | None = None,
+        *,
+        american: bool = True,
+        n_steps: int = 100,
+    ) -> VolSurface:
+        """Implied volatility surface of the snapshot's options.
+
+        The forward uses the equity yield implied by put-call parity (``carry``, or
+        computed) when puts are available, else the trailing dividend yield.
+        """
+        if carry is None:
+            carry = self.implied_carry(american=american, n_steps=n_steps)
+        y = carry.equity_yield if carry is not None else self.dividend_yield
+        return VolSurface.from_quotes(
+            self.quotes_by_expiry(), self.spot, self.rate, y, american=american, n_steps=n_steps
+        )
+
+    def volatility(
+        self, choice: VolChoice, conversion_price: float, horizon: float | None = None
+    ) -> float:
+        """Volatility for pricing.
+
+        ``surface``: calibrated surface at the conversion price and ``horizon`` (the
+        bond's, see :func:`~cbresearch.calibration.convertible_horizon`; the longest
+        expiry if not given). ``conversion`` / ``atm``: the longest expiry at the
+        conversion price / at the money. ``historical``: one-year historical vol.
+        Without listed options the implied choices fall back to the historical vol.
+        """
+        if choice in ("surface", "conversion", "atm") and not self.options:
             return self.historical_vol
+        if choice == "surface":
+            surface = self.vol_surface()
+            return surface.vol(conversion_price, horizon or surface.maturities[-1])
         if choice == "conversion":
             return self.implied_vol_at(conversion_price)
         if choice == "atm":
@@ -110,16 +195,22 @@ class MarketSnapshot:
         raise ValidationError(f"unknown volatility choice {choice!r}")
 
     def to_market_data(
-        self, conversion_price: float, vol: VolChoice | float = "conversion"
+        self,
+        conversion_price: float,
+        vol: VolChoice | float = "conversion",
+        *,
+        horizon: float | None = None,
+        borrow_cost: float = 0.0,
     ) -> MarketData:
         """Build the flat :class:`MarketData` used by the pricers."""
-        sigma = vol if isinstance(vol, float) else self.volatility(vol, conversion_price)
+        sigma = vol if isinstance(vol, float) else self.volatility(vol, conversion_price, horizon)
         return MarketData(
             spot=self.spot,
             volatility=sigma,
             rate=self.rate,
             dividend_yield=self.dividend_yield,
             credit_spread=self.credit_spread,
+            borrow_cost=borrow_cost,
         )
 
     def save(self, path: Path) -> Path:
@@ -133,6 +224,7 @@ class MarketSnapshot:
         """Read a snapshot written by :meth:`save`."""
         raw: dict[str, Any] = json.loads(path.read_text())
         raw["options"] = [OptionQuote(**o) for o in raw["options"]]
+        raw["puts"] = [OptionQuote(**o) for o in raw.get("puts", [])]
         return cls(**raw)
 
 
@@ -160,15 +252,24 @@ def option_implied_vols(
     dividend_yield: float,
     *,
     max_relative_spread: float = 0.25,
+    kind: OptionKind = "call",
 ) -> list[OptionQuote]:
-    """Implied vols of the calls ``(strike, bid, ask)`` with a usable two-sided quote."""
+    """Black–Scholes implied vols of the options ``(strike, bid, ask)`` with a usable quote.
+
+    A first, European reading: the calibrated surface recomputes them.
+    """
     out = []
     for strike, bid, ask in quotes:
         if not (bid > 0.0 and ask > bid) or (ask - bid) / (0.5 * (bid + ask)) > max_relative_spread:
             continue
         try:
             mid = 0.5 * (bid + ask)
-            vol = implied_volatility(mid, spot, strike, maturity, rate, dividend_yield)
+            if kind == "call":
+                vol = implied_volatility(mid, spot, strike, maturity, rate, dividend_yield)
+            else:
+                vol = implied_vol(
+                    "put", mid, spot, strike, maturity, rate, dividend_yield, american=False
+                )
         except ValidationError:
             continue
         out.append(OptionQuote(expiry, float(strike), float(bid), float(ask), vol))
@@ -224,14 +325,17 @@ def fetch_snapshot(
     credit_spread: float | None = None,
     currency: str = "USD",
     strike_range: tuple[float, float] = (0.6, 2.0),
+    max_expiries: int = 6,
+    min_days: int = 60,
 ) -> MarketSnapshot:
     """Download today's market inputs for ``ticker`` and a bond maturing on ``maturity_date``.
 
     The risk-free rate comes from US Treasuries (``USD``) or the ECB AAA curve
     (``EUR``). The credit spread is ``credit_spread`` if given, else the FRED OAS
     of ``rating`` (US-dollar indices, a proxy for other currencies). Options are
-    taken from the longest listed expiry not after the bond maturity, for strikes
-    in ``strike_range × spot``; without options the implied vols fall back to the
+    taken on up to ``max_expiries`` listed expiries between ``min_days`` days and the
+    bond maturity (always including the longest), calls and puts, for strikes in
+    ``strike_range × spot``; without options the implied vols fall back to the
     historical one.
     """
     import yfinance as yf  # optional dependency
@@ -284,19 +388,27 @@ def fetch_snapshot(
     else:
         raise ValidationError("give a rating or a credit_spread")
 
-    expiries = [e for e in stock.options if date.fromisoformat(e) <= maturity_date]
+    listed = [
+        e
+        for e in stock.options
+        if date.fromisoformat(e) <= maturity_date
+        and (date.fromisoformat(e) - as_of).days >= min_days
+    ]
+    expiry = listed[-1] if listed else None
+    chosen = pick_expiries(listed, max_expiries)
     options: list[OptionQuote] = []
-    expiry = expiries[-1] if expiries else None
-    if expiry is not None:
-        calls = stock.option_chain(expiry).calls
-        lo, hi = strike_range[0] * spot, strike_range[1] * spot
-        quotes = [
-            (float(k), float(b), float(a))
-            for k, b, a in zip(calls["strike"], calls["bid"], calls["ask"], strict=True)
-            if lo <= k <= hi
-        ]
-        t_opt = year_fraction(as_of, date.fromisoformat(expiry))
-        options = option_implied_vols(quotes, expiry, spot, t_opt, rate, dividend_yield)
+    puts: list[OptionQuote] = []
+    lo, hi = strike_range[0] * spot, strike_range[1] * spot
+    for exp in chosen:
+        chain = stock.option_chain(exp)
+        t_opt = year_fraction(as_of, date.fromisoformat(exp))
+        for frame, book, kind in ((chain.calls, options, "call"), (chain.puts, puts, "put")):
+            quotes = [
+                (float(k), float(b), float(a))
+                for k, b, a in zip(frame["strike"], frame["bid"], frame["ask"], strict=True)
+                if lo <= k <= hi
+            ]
+            book += option_implied_vols(quotes, exp, spot, t_opt, rate, dividend_yield, kind=kind)  # type: ignore[arg-type]
 
     return MarketSnapshot(
         ticker=ticker,
@@ -313,7 +425,16 @@ def fetch_snapshot(
         options=options,
         currency=currency,
         rate_source=rate_source,
+        puts=puts,
     )
+
+
+def pick_expiries(expiries: list[str], n: int) -> list[str]:
+    """Up to ``n`` expiries spread over the list, always keeping the last one."""
+    if len(expiries) <= n:
+        return list(expiries)
+    idx = np.unique(np.round(np.linspace(0, len(expiries) - 1, n)).astype(int))
+    return [expiries[i] for i in idx]
 
 
 def snapshot_path(bond_id: str, as_of: str, root: Path) -> Path:

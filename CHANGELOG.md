@@ -6,6 +6,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- Calibration `cbresearch.calibration`: American (drift-centred CRR) and European vanilla
+  prices and implied vols; equity yield `q + b` from put-call parity (`implied_carry`,
+  American: the yield at which call and put implied vols agree); implied volatility
+  surface (`VolSurface`: OTM quotes, total variance in log-moneyness, calendar-arbitrage
+  check) and `convertible_volatility` (conversion price, first put or maturity);
+  `implied_volatility`, `implied_credit_spread`, `implied_hazard` from a market price.
+  Theory note `docs/theory/11_calibration.md`.
+- Snapshots keep calls **and puts** on up to 6 expiries (`MarketSnapshot.puts`, older files
+  still load) and give `vol_surface`, `implied_carry` and `implied_borrow_cost`
+  (`max(y − q, 0)`). New volatility choice `surface`.
+- CB Pricer Arb: default volatility is the calibrated surface at the conversion price and
+  the bond's horizon; the borrow cost is filled from put-call parity when the snapshot has
+  puts (yellow until checked); the snapshot panel shows the parity carry, the implied
+  borrow cost and calendar-arbitrage warnings. `compare` uses the shared solver.
 - Term sheets checked against the downloaded filings: Amazon (30/360, full dividend
   protection, Indenture 2.03(a) and 14.04(d)), AST SpaceMobile (30/360, full make-whole
   table of Section 14.03(e)), Alibaba (conversion rate from the HKEX return, soft-call

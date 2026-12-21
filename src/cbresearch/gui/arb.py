@@ -22,6 +22,7 @@ from cbresearch.gui.library_service import (
     Comparison,
     bond_at,
     bond_choices,
+    calibrate,
     compare,
     download_snapshot,
     input_gaps,
@@ -51,7 +52,7 @@ MARKET_PRICE = Field("market_price", "Market price (clean)", "per 100, optional"
 NO_SNAPSHOT = "(none — enter the market by hand)"
 NO_SET = "(new — not saved yet)"
 SNAPSHOT_FIELDS = ("spot", "volatility", "rate", "dividend_yield", "credit_spread")
-"""Market fields a snapshot fills; the others (borrow cost) are only set by hand."""
+"""Market fields a snapshot fills; the borrow cost too when the snapshot has puts."""
 
 
 class ArbApp(PricerApp):
@@ -281,8 +282,9 @@ class ArbApp(PricerApp):
         except Exception as exc:
             messagebox.showerror("Market data", str(exc), parent=self.root)
             return
+        implied_borrow = calibrate(self.snapshot).borrow_cost is not None
         for f in MARKET_FIELDS:
-            if f.key in SNAPSHOT_FIELDS:
+            if f.key in SNAPSHOT_FIELDS or (f.key == "borrow_cost" and implied_borrow):
                 self._set(f.key, getattr(values, f.key), f.percent)
         self._fill_rows(self.snap_tree, snapshot_rows(self.snapshot, self.terms))
 
