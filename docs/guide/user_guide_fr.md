@@ -16,7 +16,7 @@ traite de la pratique.
 | Usage | Tests libres, contrats théoriques | Obligations réelles de la bibliothèque, comparaison au marché |
 | Contrat | Saisi à la main (maturité, κ, coupon, call, put) | Chargé depuis `library/terms/<id>.json` |
 | Marché | Saisi à la main, ou exemples prédéfinis | Snapshot Yahoo + FRED, saisie manuelle, jeux de paramètres enregistrés |
-| Modèles, Greeks | Les 9 modèles (Monte Carlo : pas de profils, Greeks par chocs), Greeks et profils | Identiques |
+| Modèles, Greeks | Les 9 modèles (Monte Carlo : pas de profils, Greeks par chocs), Greeks et profils, simulation de couverture (onglet *Hedging*) | Identiques |
 | En plus | — | Prix de marché : riche ou cheap, vol implicite, spread implicite |
 
 Les deux raccourcis `.app` se trouvent à la racine du projet. Ils lancent le Python de
@@ -218,6 +218,40 @@ implicite, ou l'inverse pour un émetteur sans options.
 | 0 % | 102,51 | −2,51 (cheap) | 32,45 % |
 | 0,5 % | 101,95 | −1,95 (cheap) | 33,49 % |
 
+### 6.1 Couvrir la position (onglet *Hedging*)
+
+Une fois l'obligation valorisée, l'onglet *Hedging* (en bas à droite, après les Greeks)
+simule le book **long une obligation, short Δ actions**, rééquilibré chaque jour, semaine
+ou mois, sur l'horizon choisi (plafonné à l'échéance) :
+
+| Réglage | Signification | Défaut |
+|---|---|---|
+| Realised vol | Volatilité de l'action simulée | La vol de pricing (la suit tant qu'on ne tape pas autre chose) |
+| Horizon, Paths, Seed | Années simulées, nombre de chemins, graine | 1 an, 2000, 1 |
+| Share cost | Coût de chaque transaction sur l'action, en bp du nominal | 0 |
+| Hedge ratio | Part du Δ du modèle vendue à découvert | 100 % |
+| Funding spread | Payé au-dessus de r sur le financement de l'obligation | 0 |
+| Purchase price | Prix payé, coupon couru inclus | CB Pricer Arb : prix de marché + couru s'il est saisi ; sinon le prix du modèle |
+| Simulate defaults | Défauts de Poisson du hedge model (PDE hedge model et Monte Carlo seulement) | non |
+
+La surface de valeur (prix, Δ, Γ au fil du temps) vient d'une seule résolution de PDE : le
+PDE du hedge model pour les modèles *Hedge model PDE* et *Monte Carlo*, le PDE TF sinon.
+L'onglet affiche le P&L moyen et la vol de point mort ; la **fenêtre de résultats** montre
+la valeur du book dans le temps (médiane et bande 5–95 %, actualisées), l'histogramme du
+P&L final et le tableau complet : distribution du P&L, attribution (avantage initial,
+theta, gamma, glissement de rééquilibrage, portage, coûts, défaut, résidu), sorties
+(détenue, conversion, call, put, défaut), vol et mouvement quotidien de point mort.
+
+Lecture :
+- vol réalisée = vol de pricing et modèle cohérent : P&L moyen ≈ 0. Avec le modèle TF et un
+  spread de crédit, aucun défaut n'est simulé : le spread est gagné en portage (vol de
+  point mort sous la vol de pricing) ;
+- un achat sous la valeur du modèle apparaît en *initial edge* ;
+- vol réalisée au-dessus de la vol de point mort : le gamma bat theta + portage.
+
+Théorie : `docs/theory/10_delta_hedging.md` ; bibliothèque et notebook : `cbresearch.hedging`,
+notebook 12.
+
 ---
 
 ## 7. Dividendes : ce qui est modélisé, ce qui ne l'est pas
@@ -276,7 +310,7 @@ Voir [`library/README.md`](../../library/README.md) (en anglais). En résumé :
 | Coût d'emprunt par la parité put-call, plancher à 0 | Le financement des options se mélange à b | Taux IB via l'API |
 | Pas de prix de marché automatique | Saisie manuelle | TRACE |
 | Clauses événementielles (cleanup call, put sur changement de contrôle) | Non valorisées ; make-whole sur call valorisé, OPA en scénario (`cbresearch.pricing.events`) | Intensité d'OPA |
-| Pas de P&L de couverture dans la GUI | La comparaison reste statique dans CB Pricer Arb | Simulateur disponible dans la bibliothèque (`cbresearch.hedging`, notebook 12) ; onglet GUI à venir |
+| Onglet Hedging : tendance risque-neutre de l'action, vol non stochastique | Le P&L teste la vol réalisée, pas une vue sur l'action | Tendance réelle, scénarios de vol |
 
 ---
 

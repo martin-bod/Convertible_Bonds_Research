@@ -5,7 +5,9 @@ Layout
 * Top: contract, clauses, market and model inputs, with the *Price* and
   *Greeks* buttons, at their natural height.
 * Bottom left: pricing result with every useful quantity and the inputs used.
-* Bottom right: Greeks, one tab per Greek with its profile against the spot.
+* Bottom right: Greeks, one tab per Greek with its profile against the spot, and
+  the *Hedging* tab: delta-hedge simulation of the priced bond (P&L distribution,
+  attribution, break-even volatility).
 
 Run with ``cbresearch-gui`` or ``python -m cbresearch.gui``. Computations run in
 a worker thread so the window stays responsive; widgets are only touched from
@@ -23,6 +25,7 @@ from typing import Any, Literal
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from matplotlib.figure import Figure
 
+from cbresearch.gui.hedging_service import REBALANCING, HedgeInputs, HedgeReport, simulate_hedge
 from cbresearch.gui.service import (
     GREEKS_INFO,
     HAZARD_MODELS,
@@ -93,6 +96,18 @@ CALL_FIELDS = (
     Field("call_trigger", "Soft-call trigger", "% conv. price", percent=True),
 )
 PUT_FIELDS = (Field("put_date", "Put date", "years"), Field("put_price", "Put price (clean)"))
+HEDGE_FIELDS_LEFT = (
+    Field("hedge_vol", "Realised vol", "%", percent=True),
+    Field("hedge_horizon", "Horizon", "years"),
+    Field("hedge_paths", "Paths"),
+    Field("hedge_seed", "Seed"),
+)
+HEDGE_FIELDS_RIGHT = (
+    Field("hedge_cost", "Share cost", "bps"),
+    Field("hedge_ratio", "Hedge ratio", "% of Δ", percent=True),
+    Field("hedge_funding", "Funding spread", "%", percent=True),
+    Field("hedge_price", "Purchase price", "dirty, blank: auto"),
+)
 HAZARD_FIELDS = (
     Field("eta", "Share jump on default η", "0–1"),
     Field("recovery", "Recovery R", "%", percent=True),
@@ -120,6 +135,7 @@ class PricerApp:
         self.valuation: Valuation | None = None
         self.events: queue.Queue[tuple[str, Any]] = queue.Queue()
         self.busy = False
+        self._hedge_auto_vol = ""
 
         root.title("cbresearch — convertible bond pricer")
         # fit the screen (e.g. a 13" laptop): the inputs keep their natural height
@@ -334,7 +350,90 @@ class PricerApp:
         self.greek_tabs: dict[str, tuple[ttk.Label, Figure, FigureCanvasTkAgg]] = {}
         for info in GREEKS_INFO:
             self.greek_tabs[info.key] = self._greek_tab(info)
-        self.tabs.state(["disabled"])
+        self._build_hedging_tab()
+        self._enable_greek_tabs(False)
+
+    def _enable_greek_tabs(self, on: bool) -> None:
+        """Open the Greek tabs once Greeks are computed (Summary and Hedging stay open)."""
+        for tab in self.tabs.tabs()[1 : 1 + len(GREEKS_INFO)]:
+            self.tabs.tab(tab, state="normal" if on else "disabled")
+
+    def _build_hedging_tab(self) -> None:
+        """Build the tab: settings, *Simulate hedge* and a one-line summary.
+
+        The bottom panel is short on a laptop screen, so the chart and the attribution
+        table open in a results window (:meth:`_hedge_window`).
+        """
+        tab = ttk.Frame(self.tabs, padding=6)
+        tab.columnconfigure(3, weight=1)
+        for side, fields in enumerate((HEDGE_FIELDS_LEFT, HEDGE_FIELDS_RIGHT)):
+            col = ttk.Frame(tab)
+            col.grid(row=0, column=side, sticky="nw", padx=(0, 12))
+            for i, f in enumerate(fields):
+                self._entry(col, i, f)
+        side_col = ttk.Frame(tab)
+        side_col.grid(row=0, column=2, sticky="nw")
+        self._combo(side_col, 0, "hedge_rebalancing", "Rebalancing", list(REBALANCING))
+        self._check(side_col, 1, "hedge_default", "Simulate defaults\n(hedge model, MC)", None)
+        self.hedge_btn = ttk.Button(
+            side_col, text="Simulate hedge", command=self._on_hedge, state="disabled"
+        )
+        self.hedge_btn.grid(row=2, column=0, columnspan=3, sticky="ew", pady=(6, 0), ipady=2)
+        for key, val in (
+            ("hedge_horizon", "1"),
+            ("hedge_paths", "2000"),
+            ("hedge_seed", "1"),
+            ("hedge_cost", "0"),
+            ("hedge_ratio", "100"),
+            ("hedge_funding", "0"),
+        ):
+            self.vars[key].set(val)
+        self.hedge_info = ttk.Label(
+            tab,
+            text="Price the bond, then simulate: long the bond, short Δ shares, P&L by path.",
+            foreground=INK_2,
+            wraplength=640,
+            justify="left",
+        )
+        self.hedge_info.grid(row=1, column=0, columnspan=4, sticky="w", pady=(6, 0))
+        self.hedge_win: tk.Toplevel | None = None
+        self.hedge_fig: Figure
+        self.hedge_canvas: FigureCanvasTkAgg
+        self.hedge_tree: ttk.Treeview
+        self.tabs.add(tab, text="Hedging")
+
+    def _hedge_window(self) -> tuple[Figure, FigureCanvasTkAgg, ttk.Treeview]:
+        """Return the results window widgets (created again if it was closed)."""
+        if self.hedge_win is not None and self.hedge_win.winfo_exists():
+            self.hedge_win.deiconify()
+            self.hedge_win.lift()
+            return self.hedge_fig, self.hedge_canvas, self.hedge_tree
+        win = tk.Toplevel(self.root)
+        win.title("Delta-hedge simulation")
+        height = min(760, self.root.winfo_screenheight() - 120)
+        win.geometry(f"900x{height}+60+60")
+        win.columnconfigure(0, weight=1)
+        win.rowconfigure(0, weight=3)
+        win.rowconfigure(1, weight=2)
+        self.hedge_fig = Figure(figsize=(8, 3.2), dpi=100)
+        self.hedge_canvas = FigureCanvasTkAgg(self.hedge_fig, master=win)
+        self.hedge_canvas.get_tk_widget().grid(row=0, column=0, sticky="nsew", padx=8, pady=8)
+        frame = ttk.Frame(win, padding=(8, 0, 8, 8))
+        frame.grid(row=1, column=0, sticky="nsew")
+        frame.rowconfigure(0, weight=1)
+        frame.columnconfigure(0, weight=1)
+        tree = ttk.Treeview(frame, columns=("value",), show="tree headings")
+        tree.heading("#0", text="Quantity")
+        tree.heading("value", text="Value")
+        tree.column("#0", width=380)
+        tree.column("value", width=260, anchor="e")
+        tree.tag_configure("section", font=("TkDefaultFont", 12, "bold"))
+        tree.grid(row=0, column=0, sticky="nsew")
+        sb = ttk.Scrollbar(frame, orient="vertical", command=tree.yview)
+        sb.grid(row=0, column=1, sticky="ns")
+        tree.configure(yscrollcommand=sb.set)
+        self.hedge_win, self.hedge_tree = win, tree
+        return self.hedge_fig, self.hedge_canvas, tree
 
     def _greek_tab(self, info: GreekInfo) -> tuple[ttk.Label, Figure, FigureCanvasTkAgg]:
         tab = ttk.Frame(self.tabs, padding=6)
@@ -488,6 +587,7 @@ class PricerApp:
         self.price_btn.configure(state="disabled" if busy else "normal")
         can_greeks = not busy and self.valuation is not None
         self.greeks_btn.configure(state="normal" if can_greeks else "disabled")
+        self.hedge_btn.configure(state="normal" if can_greeks else "disabled")
         self.root.configure(cursor="watch" if busy else "")
         if message:
             self.status.set(message)
@@ -522,6 +622,39 @@ class PricerApp:
         self._set_busy(True, "Computing Greeks…")
         self._run("greeks", lambda: greeks(v.bond, v.market, v.spec))
 
+    def _hedge_purchase_price(self) -> float | None:
+        """Dirty purchase price when the field is blank (``None``: the model price)."""
+        return None
+
+    def _hedge_inputs(self) -> HedgeInputs:
+        f = {x.key: x for x in (*HEDGE_FIELDS_LEFT, *HEDGE_FIELDS_RIGHT)}
+        price = self._read(f["hedge_price"], optional=True)
+        return HedgeInputs(
+            realised_vol=self._num(f["hedge_vol"]),
+            horizon=self._num(f["hedge_horizon"]),
+            rebalancing=self.vars["hedge_rebalancing"].get(),
+            n_paths=self._int("hedge_paths", "Paths"),
+            cost_bps=self._num(f["hedge_cost"]),
+            funding_spread=self._num(f["hedge_funding"]),
+            hedge_ratio=self._num(f["hedge_ratio"]),
+            with_default=self.flags["hedge_default"].get(),
+            seed=self._int("hedge_seed", "Seed"),
+            purchase_price=price if price is not None else self._hedge_purchase_price(),
+        )
+
+    def _on_hedge(self) -> None:
+        if self.busy or self.valuation is None:
+            return
+        v = self.valuation
+        try:
+            inputs = self._hedge_inputs()
+        except Exception as exc:
+            messagebox.showerror("Invalid input", str(exc), parent=self.root)
+            return
+        self.tabs.select(self.tabs.tabs()[-1])
+        self._set_busy(True, f"Simulating the delta hedge on {inputs.n_paths} paths…")
+        self._run("hedged", lambda: simulate_hedge(v.bond, v.market, v.spec, inputs))
+
     def _start_profiles(self) -> None:
         v = self.valuation
         assert v is not None
@@ -552,6 +685,11 @@ class PricerApp:
             messagebox.showerror("Computation error", str(payload), parent=self.root)
         elif kind == "priced":
             self.valuation = payload
+            # the realised vol follows the pricing vol until the user types another one
+            typed = self.vars["hedge_vol"].get().strip()
+            if typed in ("", self._hedge_auto_vol):
+                self._set("hedge_vol", payload.market.volatility, percent=True)
+                self._hedge_auto_vol = self.vars["hedge_vol"].get().strip()
             self._show_valuation(payload)
             self._set_busy(
                 False, f"Priced in {payload.seconds:.2f} s. Press Greeks for sensitivities."
@@ -569,6 +707,9 @@ class PricerApp:
             spots, profile = payload
             self._show_profiles(spots, profile)
             self._set_busy(False, "Greeks and profiles computed.")
+        elif kind == "hedged":
+            self._show_hedge(payload)
+            self._set_busy(False, f"Hedge simulated in {payload.seconds:.1f} s.")
 
     # ------------------------------------------------------------------ display
 
@@ -589,12 +730,12 @@ class PricerApp:
             big.configure(text="—")
             fig.clear()
             canvas.draw_idle()
-        self.tabs.state(["disabled"])
+        self._enable_greek_tabs(False)
 
     def _show_greeks(self, g: Greeks) -> None:
         v = self.valuation
         assert v is not None
-        self.tabs.state(["!disabled"])
+        self._enable_greek_tabs(True)
         self.engine_label.configure(
             text=f"{v.spec.model.value} — engine: {ENGINE[v.spec.model]}, at S = {v.market.spot:g}"
         )
@@ -649,6 +790,46 @@ class PricerApp:
             ax.tick_params(labelsize=8, colors=INK_2)
             fig.tight_layout()
             canvas.draw_idle()
+
+    def _show_hedge(self, r: HedgeReport) -> None:
+        pnl = dict(dict(r.rows)["P&L at the horizon (discounted to today)"])
+        be = dict(dict(r.rows)["Break-even today"])
+        self.hedge_info.configure(
+            text=(
+                f"P&L {pnl['Mean ± standard error']} (std {pnl['Standard deviation']}), "
+                f"break-even vol {be['Break-even volatility']}. "
+                f"Value surface: {r.surface_model}; chart and attribution in the results window."
+            )
+        )
+        fig, canvas, tree = self._hedge_window()
+        tree.delete(*tree.get_children())
+        for title, rows in r.rows:
+            if not rows:
+                continue
+            parent = tree.insert("", "end", text=title, open=True, tags=("section",))
+            for label, val in rows:
+                tree.insert(parent, "end", text=label, values=(val,))
+        fig.clear()
+        ax1, ax2 = fig.subplots(1, 2, gridspec_kw={"width_ratios": [3, 2]})
+        q05, q50, q95, mean = r.mtm_bands
+        ax1.fill_between(r.times, q05, q95, color=BLUE, alpha=0.18, linewidth=0, label="5–95%")
+        ax1.plot(r.times, q50, color=BLUE, linewidth=2, label="median")
+        ax1.plot(r.times, mean, color=INK_2, linewidth=1, linestyle="--", label="mean")
+        ax1.axhline(0.0, color=INK_2, linewidth=0.8)
+        ax1.set_title("Book value over time (discounted)", loc="left", fontsize=10)
+        ax1.set_xlabel("years", color=INK_2, fontsize=9)
+        ax1.legend(fontsize=8, frameon=False, loc="upper left")
+        ax2.hist(r.final_pnl, bins=40, color=BLUE, alpha=0.85, edgecolor="white", linewidth=0.5)
+        ax2.axvline(float(r.final_pnl.mean()), color=INK_2, linestyle="--", linewidth=1)
+        ax2.set_title("Final P&L by path", loc="left", fontsize=10)
+        ax2.set_yticks([])
+        for ax in (ax1, ax2):
+            ax.grid(True, color=GRID, linewidth=0.8)
+            for side in ("top", "right"):
+                ax.spines[side].set_visible(False)
+            ax.tick_params(labelsize=8, colors=INK_2)
+        fig.tight_layout()
+        canvas.draw_idle()
 
 
 def main() -> None:

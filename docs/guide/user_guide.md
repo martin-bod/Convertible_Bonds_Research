@@ -31,7 +31,7 @@ folder.
 | Use | Free-form tests, theoretical contracts | Real bonds of the library, comparison with the market |
 | Contract | Typed in (maturity, κ, coupon, call, put) | Loaded from `library/terms/<id>.json` |
 | Market | Typed in, or built-in examples | Yahoo + FRED snapshot, hand-set values, saved parameter sets |
-| Models, Greeks | All 9 models (Monte Carlo: no profiles, Greeks by bumps), Greeks and profiles against S | Same |
+| Models, Greeks | All 9 models (Monte Carlo: no profiles, Greeks by bumps), Greeks and profiles against S, delta-hedge simulation (*Hedging* tab) | Same |
 | Extra | — | Market price → rich/cheap, implied volatility, implied credit spread |
 
 Both share the same pricing back end, so a price in one is reproducible in the other.
@@ -226,6 +226,40 @@ r_c = 0.69%):
 | 0% | 102.51 | −2.51 (cheap) | 32.45% |
 | 0.5% | 101.95 | −1.95 (cheap) | 33.49% |
 
+### 7.1 Hedging the position (*Hedging* tab)
+
+Once the bond is priced, the *Hedging* tab (bottom right, after the Greeks) simulates the
+book **long one bond, short Δ shares**, rebalanced daily, weekly or monthly, over the
+horizon (capped at maturity):
+
+| Setting | Meaning | Default |
+|---|---|---|
+| Realised vol | Volatility of the simulated share | The pricing vol (follows it until you type another value) |
+| Horizon, paths, seed | Years simulated, number of paths, random seed | 1 y, 2000, 1 |
+| Share cost | Cost of each share trade, bps of the notional | 0 |
+| Hedge ratio | Fraction of the model Δ sold short | 100% |
+| Funding spread | Paid over r on the bond financing | 0 |
+| Purchase price | Dirty price paid | CB Pricer Arb: market price + accrued if typed; else the model price |
+| Simulate defaults | Poisson defaults of the hedge model (hedge-model PDE and Monte Carlo only) | off |
+
+The value surface (price, Δ, Γ over time) comes from one PDE solve: the hedge-model PDE for
+the *Hedge model PDE* and *Monte Carlo* models, the TF PDE otherwise. The tab shows the mean
+P&L and the break-even volatility; the **results window** shows the book value over time
+(median and 5–95% band, discounted), the histogram of the final P&L and the full table:
+P&L distribution, attribution (initial edge, theta, gamma, rebalancing slippage, carry,
+costs, default, residual), exits (held, conversion, call, put, default) and the break-even
+volatility and daily move.
+
+How to read it:
+- realised vol = pricing vol and a consistent model: mean P&L ≈ 0. With the TF model and a
+  credit spread, no default is simulated, so the spread is earned as carry (break-even vol
+  below the pricing vol);
+- a purchase below the model value shows as *initial edge*;
+- realised vol above the break-even vol: gamma beats theta + carry.
+
+Theory: `docs/theory/10_delta_hedging.md`; library and notebook: `cbresearch.hedging`,
+notebook 12.
+
 ---
 
 ## 8. Dividends: what is modelled and what is not
@@ -283,7 +317,7 @@ See [`library/README.md`](../../library/README.md). In short:
 | Borrow cost from put-call parity, floored at 0 | Funding basis of the options mixed with b | IB API rate |
 | No automatic market price | Typed in | TRACE |
 | Event-driven clauses (cleanup call, fundamental-change put) | Not priced; make-whole on call priced, takeover as a scenario (`cbresearch.pricing.events`) | Takeover intensity |
-| No hedging P&L in the GUI | The comparison is static in CB Pricer Arb | Simulator available in the library (`cbresearch.hedging`, notebook 12); GUI tab to come |
+| Hedging tab: risk-neutral share drift, no stochastic vol | The P&L tests the realised vol, not a view on the share | Real-world drift, vol scenarios |
 
 ---
 

@@ -475,6 +475,12 @@ class ArbApp(PricerApp):
             self._set_busy(True, "Solving implied volatility and credit spread…")
             self._run("compared", lambda: compare(v.bond, v.market, v.spec, target))
 
+    def _hedge_purchase_price(self) -> float | None:
+        """Return the typed market price (clean) plus accrued, so the edge shows in the P&L."""
+        if self.market_price is None or self.valuation is None:
+            return None
+        return self.market_price + self.valuation.result.accrued_interest
+
     def _show_comparison(self, c: Comparison) -> None:
         assert self.valuation is not None
         parent = self.results.insert("", 0, text="Market comparison", open=True, tags=("section",))

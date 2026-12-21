@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- *Hedging* tab in CB Pricer and CB Pricer Arb (`cbresearch.gui.hedging_service`):
+  delta-hedge simulation of the priced bond (realised vol, horizon, daily / weekly /
+  monthly rebalancing, paths, share cost, hedge ratio, funding spread, purchase price,
+  hedge-model defaults); the tab shows the mean P&L and the break-even volatility, a
+  results window the book value over time, the final P&L histogram, the attribution, the
+  exits and the break-even. CB Pricer Arb buys at the typed market price.
 - Least-squares Monte Carlo `cbresearch.pricing.monte_carlo.MonteCarloPricer`
   (Longstaff–Schwartz under the hedge model, face recovery): daily paths, weekly decisions
   on the event grid, regression on the parity with cubic and hinge terms, regressions

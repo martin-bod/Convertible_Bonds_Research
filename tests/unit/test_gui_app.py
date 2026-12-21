@@ -61,7 +61,29 @@ def test_price_then_greeks(app: PricerApp) -> None:
         "Credit Rho",
     ]
     assert "of the conversion shares" in app.greek_tabs["delta"][0].cget("text")
-    assert len(app.tabs.tabs()) == 7
+    assert len(app.tabs.tabs()) == 8  # Summary, 6 Greeks, Hedging
+
+
+def test_hedging_tab(app: PricerApp) -> None:
+    app.vars["n_space"].set("200")
+    app.vars["n_time"].set("100")
+    assert str(app.hedge_btn["state"]) == "disabled"
+    app._on_price()
+    pump(app)
+    assert app.valuation is not None
+    assert app.vars["hedge_vol"].get() == f"{app.valuation.market.volatility * 100:g}"
+    assert str(app.hedge_btn["state"]) == "normal"
+    app.vars["hedge_paths"].set("200")
+    app._on_hedge()
+    pump(app)
+    sections = [app.hedge_tree.item(i, "text") for i in app.hedge_tree.get_children()]
+    assert "Attribution (mean per path)" in sections
+    assert "break-even vol" in app.hedge_info.cget("text")
+    app.hedge_win.destroy()  # closed by the user: the next simulation opens it again
+    app._on_hedge()
+    pump(app)
+    assert app.hedge_win.winfo_exists()
+    assert app.tabs.index("current") == len(app.tabs.tabs()) - 1
 
 
 def test_preset_and_invalid_input(app: PricerApp, monkeypatch: pytest.MonkeyPatch) -> None:
