@@ -66,6 +66,12 @@
       ],
       "effective_dates": [
         "2026-07-20",
+        "2028-02-01",
+        "2029-02-01",
+        "2030-02-01",
+        "2031-02-01",
+        "2032-02-01",
+        "2033-02-01",
         "2034-02-01"
       ],
       "additional_shares_per_1000": [
@@ -89,6 +95,114 @@
         ],
         [
           2.5134,
+          2.5134,
+          2.5134,
+          2.5134,
+          2.0957,
+          1.713,
+          1.4193,
+          1.0926,
+          0.7361,
+          0.5143,
+          0.3682,
+          0.1967,
+          0.1067,
+          0.0274,
+          0.0027,
+          0.0
+        ],
+        [
+          2.5134,
+          2.5134,
+          2.5134,
+          2.5134,
+          2.0672,
+          1.6711,
+          1.3702,
+          1.0392,
+          0.6844,
+          0.4683,
+          0.3287,
+          0.1688,
+          0.0876,
+          0.0193,
+          0.0007,
+          0.0
+        ],
+        [
+          2.5134,
+          2.5134,
+          2.5134,
+          2.5134,
+          1.9918,
+          1.5849,
+          1.28,
+          0.9501,
+          0.6054,
+          0.4019,
+          0.2741,
+          0.1329,
+          0.0645,
+          0.0106,
+          0.0,
+          0.0
+        ],
+        [
+          2.5134,
+          2.5134,
+          2.5134,
+          2.4591,
+          1.8518,
+          1.4381,
+          1.1345,
+          0.8146,
+          0.4934,
+          0.3127,
+          0.2041,
+          0.0905,
+          0.0392,
+          0.0036,
+          0.0,
+          0.0
+        ],
+        [
+          2.5134,
+          2.5134,
+          2.5134,
+          2.2309,
+          1.6047,
+          1.1938,
+          0.9037,
+          0.6122,
+          0.3398,
+          0.1994,
+          0.1211,
+          0.0461,
+          0.0158,
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          2.5134,
+          2.5134,
+          2.1576,
+          1.767,
+          1.1378,
+          0.7633,
+          0.5247,
+          0.3124,
+          0.1459,
+          0.0749,
+          0.0405,
+          0.0114,
+          0.0017,
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          2.5134,
           1.7184,
           0.7661,
           0.0,
@@ -106,7 +220,7 @@
           0.0
         ]
       ],
-      "note": "Only the first and last rows were read; intermediate effective dates are 2028-02-01 to 2033-02-01 (Indenture Section 14.03(e))."
+      "source": "Indenture Section 14.03(e), full table"
     }
   },
   "dividend_protection": {
@@ -135,10 +249,8 @@
   ],
   "to_verify": [
     "credit_rating: the issuer has no public rating; the B bucket is an assumption",
-    "coupon.day_count: 30/360 from a summary of Indenture Section 2.03(a), not read verbatim",
-    "issue_size: option for 150m reported exercised in the completion press release; not in the 8-K",
-    "issue_price and CUSIP: not stated in the documents read",
-    "make_whole: intermediate rows not read"
+    "issue_size: the 8-K (2026-07-20) reports USD 1.0 bn issued without the USD 150 m option; its exercise comes from the completion press release, which is not among the downloaded documents",
+    "issue_price and CUSIP: not stated in the documents read"
   ],
   "sources": [
     {

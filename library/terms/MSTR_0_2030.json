@@ -55,7 +55,8 @@
       "trigger": 1.3,
       "price": 1.0,
       "plus_accrued": true,
-      "condition": "share price above 130% of the conversion price on 20 of 30 trading days and on the day before notice"
+      "condition": "share price above 130% of the conversion price on 20 of 30 trading days and on the day before notice",
+      "end_rule": "on or before the 20th scheduled trading day before maturity (Indenture Section 4.04(B)); 2030-01-31 counting NYSE days, Presidents' Day 2030-02-18 excluded"
     }
   ],
   "puts": [
@@ -80,7 +81,6 @@
   ],
   "to_verify": [
     "credit_rating: B bucket assumed (S&P B- issuer rating from memory)",
-    "calls.end: 20th scheduled trading day before maturity, approximated as 2030-01-31",
     "issue_price and CUSIP: not stated in the documents read"
   ],
   "other_series_outstanding_2026-09-30": [

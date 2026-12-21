@@ -14,7 +14,7 @@ One id per bond: `<TICKER>_<coupon>_<maturity year>`, for example `AMZN_0.75_203
 
 | Id | Issuer | Ccy | Coupon | Maturity | Conversion price | Calls / puts modelled | Notes |
 |---|---|---|---|---|---|---|---|
-| `AMZN_0.75_2030` | Amazon.com | USD | 0.75% | 2030-01-15 | 341.23 | — (cleanup call only) | 144A, CoCo 150% |
+| `AMZN_0.75_2030` | Amazon.com | USD | 0.75% | 2030-01-15 | 341.23 | — (cleanup call only) | 144A, CoCo 150%, full dividend protection |
 | `ASTS_1.625_2034` | AST SpaceMobile | USD | 1.625% | 2034-02-01 | 79.57 | — (no issuer call) | 144A, CoCo 130%, full dividend protection |
 | `MSTR_0_2030` | Strategy (MicroStrategy) | USD | 0% | 2030-03-01 | 433.43 | soft call 130% from 2027-03-05; put 2028-03-01 | "2030B" notes; five other series outstanding |
 | `BABA_0_2032` | Alibaba | USD | 0% | 2032-09-15 | 191.40 per ADS (adjusted) | soft call 130% from 2030-09-20; put 2030-09-15 | Reg S, converts into ADSs |

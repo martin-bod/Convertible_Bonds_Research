@@ -29,7 +29,7 @@
     "initial_rate_per_1000": 5.1773,
     "price": 191.4,
     "initial_price": 193.15,
-    "adjustment_note": "Conversion price per ordinary share US$23.9244 in the HKEX Monthly Return for November 2026 (x8 = US$191.40 per ADS, rate 1000/191.3952 = 5.2248 ADS); cause of the adjustment (cash dividends) not stated",
+    "adjustment_note": "Conversion price per ordinary share US$23.9244 in the HKEX Monthly Return for November 2026 (Exhibit 99.1); 1 ADS = 8 ordinary shares (pricing release), so US$191.40 per ADS and 1000/191.3952 = 5.2248 ADS per US$1,000. Cause of the adjustment (cash dividends) not stated",
     "reference_price": 147.16,
     "premium": 0.3125,
     "free_conversion_start": "2032-03-15",
@@ -49,7 +49,7 @@
       "trigger": 1.3,
       "price": 1.0,
       "plus_accrued": true,
-      "condition": "ADS price at least 130% of the conversion price on 20 of 30 consecutive trading days"
+      "condition": "ADS price at least 130% of the conversion price on at least 20 trading days (consecutive or not) of any 30 consecutive trading days ending the day before notice, and on that day"
     },
     {
       "type": "cleanup",
@@ -89,9 +89,8 @@
     "The current (adjusted) conversion rate is used."
   ],
   "to_verify": [
-    "dividend_protection: indenture / offering memorandum not read",
-    "calls.end of the provisional call: approximated as 2032-08-16",
-    "conversion.rate_per_1000: derived from the HKEX Monthly Return (per share price x 8)",
+    "dividend_protection: conversion rate adjustments not described in the releases; indenture / offering memorandum not public (Reg S)",
+    "calls.end of the provisional call: the releases only say 'on or after 2030-09-20'; end approximated as 2032-08-16 (indenture not public, Reg S)",
     "credit_rating: A bucket assumed (S&P A+ / Moody's A1 from memory)",
     "issue_price, ISIN and CUSIP: not stated in the documents read"
   ],

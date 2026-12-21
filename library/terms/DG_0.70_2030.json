@@ -48,9 +48,9 @@
     "No call or put modelled: the terms and conditions could not be read."
   ],
   "to_verify": [
-    "calls and puts (issuer soft call, clean-up call, investor put, change of control): terms and conditions not read",
-    "conversion period (free_conversion_start set to the issue date) and cash-settlement averaging period",
-    "dividend_protection: likely an adjustment above a threshold, not read",
+    "calls and puts (issuer soft call, clean-up call, investor put, change of control): terms and conditions not read (the downloaded documents are press releases only)",
+    "conversion period (free_conversion_start set to the issue date) and cash-settlement averaging period (the downloaded documents are press releases only)",
+    "dividend_protection: likely an adjustment above a threshold, not read (the downloaded documents are press releases only)",
     "coupon.day_count: Actual/Actual (ICMA) assumed, the euro market standard",
     "credit_rating: A bucket assumed (S&P A- / Moody's A3 from memory); FRED has no euro IG rating index, so the US-dollar A index is a proxy",
     "rank: senior unsecured assumed",

@@ -98,7 +98,9 @@ def test_verify_map_points_at_rows_and_fields() -> None:
     assert set(vinci.rows) <= labels  # every flagged row is shown
     amzn = verify_map(load_terms(BOND))
     assert "Call" not in amzn.rows
-    assert "dividend_yield" in amzn.fields
+    assert "Coupon" in amzn.rows  # accrual start still to verify
+    assert "dividend_yield" not in amzn.fields  # Section 14.04(d) read: full protection
+    assert "dividend_yield" in verify_map(load_terms("BABA_0_2032")).fields
 
 
 def test_input_gaps() -> None:

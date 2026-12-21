@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- Term sheets checked against the downloaded filings: Amazon (30/360, full dividend
+  protection, Indenture 2.03(a) and 14.04(d)), AST SpaceMobile (30/360, full make-whole
+  table of Section 14.03(e)), Alibaba (conversion rate from the HKEX return, soft-call
+  condition), Strategy (call period ends 2030-01-31, Section 4.04(B)). 20 fields remain in
+  `to_verify` (ratings, issue prices, identifiers, and documents not public).
 - Delta-hedge simulator `cbresearch.hedging`: `ValueSurface` (value, Delta and Gamma
   over `[0, T]` from one PDE solve, TF or hedge model), `simulate_paths` (GBM at a
   realised volatility, optional Poisson default with share jump, `DefaultScenario`),

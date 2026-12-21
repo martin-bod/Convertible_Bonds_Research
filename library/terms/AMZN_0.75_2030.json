@@ -150,12 +150,10 @@
     "The first coupon period runs from the issue date to 2027-07-15 (long first coupon)."
   ],
   "to_verify": [
-    "coupon.day_count: 30/360 assumed (US convertible standard), not yet read in Indenture Section 2.03",
-    "coupon.accrual_start: issue date assumed, the Form of Note leaves the date blank",
-    "dividend_protection: Indenture Section 14.04(d) not read yet",
+    "coupon.accrual_start: issue date assumed; the Form of Note leaves the 'from' date blank and Indenture Section 2.03(a) refers to the date on the face of each Note",
     "credit_rating: AA bucket assumed (S&P AA / Moody's A1 from memory), not read in a filing",
-    "issue_price and CUSIP: not stated in the documents read",
-    "issue_size: whether the 2.0 bn option for additional notes was exercised"
+    "issue_price and CUSIP: not stated (Form of Note blank; net proceeds USD 12.96 bn after the initial purchasers' discount, 8-K 2026-12-04)",
+    "issue_size: USD 13.0 bn issued on 2026-12-04 (8-K); exercise of the USD 2.0 bn option (settlement within 13 days) not in the documents read"
   ],
   "sources": [
     {
@@ -184,7 +182,7 @@
     }
   ],
   "dividend_protection": {
-    "type": "unknown",
-    "clause": "Indenture Section 14.04(d) not read; Amazon pays no dividend"
+    "type": "full",
+    "clause": "Indenture Section 14.04(d): every cash dividend raises the conversion rate, CR' = CR0 x SP0 / (SP0 - C), no threshold; if C >= SP0 holders receive the dividend as if converted"
   }
 }
