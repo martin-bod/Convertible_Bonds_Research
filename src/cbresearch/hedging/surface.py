@@ -28,9 +28,10 @@ import numpy as np
 from cbresearch.core.exceptions import ValidationError
 from cbresearch.core.types import BoolArray, FloatArray
 from cbresearch.instruments.convertible import ConvertibleBond
+from cbresearch.market.dividends import ex_dividend_values
 from cbresearch.market.market_data import MarketData
 from cbresearch.pricing.credit.hazard_pde import HazardPDEPricer
-from cbresearch.pricing.finite_difference.contract import conversion_cash
+from cbresearch.pricing.finite_difference.contract import conversion_cash, dividend_amounts
 from cbresearch.pricing.time_grid import build_contract_terms
 from cbresearch.pricing.tsiveriotis_fernandes.tf_pde import TFPDEPricer
 
@@ -79,6 +80,8 @@ class ValueSurface:
     call_trigger: FloatArray
     put_price: FloatArray
     conversion_ratio: float
+    dividends: FloatArray | None = None
+    """Cash dividend going ex at each node (``None``: none)."""
 
     def __post_init__(self) -> None:
         if self.values.shape != (len(self.times), len(self.x)):
@@ -113,6 +116,7 @@ class ValueSurface:
             call_trigger=terms.call_trigger.copy(),
             put_price=terms.put_price.copy(),
             conversion_ratio=bond.conversion_ratio,
+            dividends=dividend_amounts(sol.times, market, bond.maturity),
         )
 
     @property
@@ -136,7 +140,11 @@ class ValueSurface:
             return exact
         t0, t1 = float(self.times[n - 1]), float(self.times[n])
         w = (t - t0) / (t1 - t0)
-        out: FloatArray = (1.0 - w) * self.values[n - 1] + w * (self.values[n] + self.coupons[n])
+        nxt = self.values[n]
+        if self.dividends is not None and self.dividends[n] > 0.0:
+            # before the ex-date the share is cum-dividend: V(S, t_n-) = V(S - D, t_n+)
+            nxt = ex_dividend_values(np.exp(self.x), nxt, float(self.dividends[n]))
+        out: FloatArray = (1.0 - w) * self.values[n - 1] + w * (nxt + self.coupons[n])
         return out
 
     def exercise_terms(self, t: float) -> ExerciseTerms:

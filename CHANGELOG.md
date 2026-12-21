@@ -6,6 +6,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- Discrete cash dividends `cbresearch.market.dividends` (`DividendSchedule`,
+  `MarketData.dividends`): jump condition `V(S, t⁻) = V(S − D, t⁺)` in the TF and
+  hedge-model PDEs (rights applied ex- and cum-dividend, ex-dates on the time grid);
+  escrowed dividend model with the Beneder–Vorst volatility in the trees; escrowed spot in
+  the Black–Scholes approximation and the TF closed form; dividend drops and dividend
+  carry in the hedge simulator (`simulate_paths(dividends=)`, `hedge_times(extra=)`).
+- `TermSheet.priced_dividends` (full / threshold / none protection); snapshots keep two
+  years of dividend history (`MarketSnapshot.dividend_history`, `projected_dividends`:
+  last 12 months repeated). CB Pricer Arb: *Dividends* choice (continuous yield or
+  discrete), saved in parameter sets. Theory note `docs/theory/13_discrete_dividends.md`.
 - Contract clauses `cbresearch.instruments.clauses`: `ContingentConversion` (voluntary
   conversion needs `S ≥ trigger × conversion price` before the free conversion date,
   applied instantaneously; a called bond stays convertible; conversion at default under

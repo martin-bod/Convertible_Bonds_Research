@@ -5,6 +5,8 @@ from enum import StrEnum
 
 import numpy as np
 
+from cbresearch.core.exceptions import ValidationError
+from cbresearch.core.types import FloatArray
 from cbresearch.core.validation import require_int_at_least
 from cbresearch.instruments.convertible import ConvertibleBond
 from cbresearch.market.market_data import MarketData
@@ -15,6 +17,7 @@ from cbresearch.pricing.time_grid import ContractTerms, build_contract_terms, un
 from cbresearch.pricing.trees.lattice import (
     BinomialGeometry,
     Discounting,
+    EscrowedGeometry,
     LatticeGeometry,
     LatticeSolution,
     TrinomialGeometry,
@@ -27,6 +30,54 @@ class LatticeKind(StrEnum):
 
     BINOMIAL = "binomial"
     TRINOMIAL = "trinomial"
+
+
+def dividend_offsets(market: MarketData, times: FloatArray, maturity: float) -> FloatArray:
+    """Value at each ``t_n`` of the cash dividends going ex in ``[t_n, T)``."""
+    out = np.zeros(len(times))
+    for d in market.dividends_before(maturity).dividends:
+        ahead = times <= d.time + 1e-9
+        out += np.where(ahead, d.amount * np.exp(-market.rate * (d.time - times)), 0.0)
+    return out
+
+
+def build_geometry(
+    kind: LatticeKind,
+    market: MarketData,
+    times: FloatArray,
+    maturity: float,
+    dt: float,
+    stretch: float,
+) -> LatticeGeometry:
+    r"""Binomial or trinomial lattice, escrowed when the market has discrete dividends.
+
+    Escrowed dividend model: the lattice is built on ``S* = S0 − PV0`` (``PV0``, value
+    of the dividends at ``t = 0``) with the Beneder–Vorst volatility
+    ``σ*² = σ² · mean_n (F_n / (F_n − PV_n))²``, ``F_n`` the forward and ``PV_n``
+    the dividends still to come at ``t_n``: the variance of ``S*`` matches that of
+    ``S`` on average over the life of the bond.
+    """
+    drift = market.rate - market.equity_yield
+    offsets = dividend_offsets(market, times, maturity)
+    i0 = int(np.argmin(np.abs(times)))
+    pv0 = float(offsets[i0])
+    spot = market.spot - pv0
+    if spot <= 0.0:
+        raise ValidationError("present value of the dividends exceeds the spot")
+    # Beneder–Vorst: time-average of the variance of S* matching that of S along the
+    # forward, sigma*^2 = mean_n sigma^2 (F_n / (F_n - PV_n))^2
+    live = times >= -1e-12
+    fwd = market.spot * np.exp(drift * times[live])
+    ratio = fwd / np.maximum(fwd - offsets[live], 1e-12 * fwd)
+    vol = market.volatility * math.sqrt(float(np.mean(ratio**2)))
+    base: LatticeGeometry
+    if LatticeKind(kind) is LatticeKind.BINOMIAL:
+        base = BinomialGeometry(spot, vol, drift, dt)
+    else:
+        base = TrinomialGeometry(spot, vol, drift, dt, stretch)
+    if pv0 == 0.0 and not np.any(offsets):
+        return base
+    return EscrowedGeometry(base, offsets)
 
 
 def solve_lattice(
@@ -45,12 +96,9 @@ def solve_lattice(
     times = uniform_times(bond.maturity, n_steps)
     terms = build_contract_terms(bond, times)
     dt = bond.maturity / n_steps
-    drift = market.rate - market.equity_yield
-    geometry: LatticeGeometry
-    if LatticeKind(kind) is LatticeKind.BINOMIAL:
-        geometry = BinomialGeometry(market.spot, market.volatility, drift, dt)
-    else:
-        geometry = TrinomialGeometry(market.spot, market.volatility, drift, dt, stretch)
+    geometry = build_geometry(kind, market, terms.times, bond.maturity, dt, stretch)
+    if isinstance(geometry, EscrowedGeometry) and geometry.offsets[-2] > 0.0:
+        smoothing = False  # a dividend in the last step: no lognormal closed form
     return roll_back(
         geometry,
         terms,
@@ -96,12 +144,9 @@ def solve_lattice_extended(
         put_price=np.concatenate((np.full(ext, np.nan), base.put_price)),
         conversion_trigger=np.concatenate((np.zeros(ext), base.conversion_trigger)),
     )
-    drift = market.rate - market.equity_yield
-    geometry: LatticeGeometry
-    if LatticeKind(kind) is LatticeKind.BINOMIAL:
-        geometry = BinomialGeometry(market.spot, market.volatility, drift, dt)
-    else:
-        geometry = TrinomialGeometry(market.spot, market.volatility, drift, dt, stretch)
+    geometry = build_geometry(kind, market, terms.times, bond.maturity, dt, stretch)
+    if isinstance(geometry, EscrowedGeometry) and geometry.offsets[-2] > 0.0:
+        smoothing = False  # a dividend in the last step: no lognormal closed form
     return roll_back(
         geometry,
         terms,

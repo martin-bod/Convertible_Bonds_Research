@@ -12,6 +12,10 @@ Under the hedger's risk-neutral measure ``μ = r − q − b``
 (:func:`risk_neutral_drift`). Each step is exact for the diffusion (log-Euler); the
 default probability over a step is ``1 − exp(−p(S_{k−1})Δt)``, with default dated at
 the end of the step.
+
+Discrete cash dividends (``dividends``) drop the share by their amount at the end of
+the step that contains their ex-date (floored just above 0); ``drift`` then excludes
+them. :func:`hedge_times` can put every ex-date on the grid.
 """
 
 import math
@@ -23,6 +27,7 @@ from cbresearch.core.exceptions import ValidationError
 from cbresearch.core.types import FloatArray, IntArray
 from cbresearch.core.validation import require_int_at_least, require_non_negative, require_positive
 from cbresearch.instruments.convertible import ConvertibleBond
+from cbresearch.market.dividends import DividendSchedule
 from cbresearch.market.market_data import MarketData
 from cbresearch.pricing.credit.default_model import HazardModel, RecoveryBasis
 
@@ -111,12 +116,25 @@ def risk_neutral_drift(market: MarketData) -> float:
     return market.rate - market.equity_yield
 
 
-def hedge_times(horizon: float, steps_per_year: int = 252) -> FloatArray:
-    """Uniform grid ``0, Δt, …, horizon`` with ``Δt`` close to ``1/steps_per_year``."""
+def hedge_times(
+    horizon: float, steps_per_year: int = 252, extra: tuple[float, ...] = ()
+) -> FloatArray:
+    """Uniform grid ``0, Δt, …, horizon`` with ``Δt`` close to ``1/steps_per_year``.
+
+    ``extra`` adds times in ``(0, horizon)``, such as ex-dividend dates.
+    """
     require_positive("horizon", horizon)
     require_int_at_least("steps_per_year", steps_per_year, 1)
     n = max(1, math.ceil(horizon * steps_per_year - 1e-9))
-    return np.linspace(0.0, horizon, n + 1)
+    grid = np.linspace(0.0, horizon, n + 1)
+    inner = [x for x in extra if 1e-9 < x < horizon - 1e-9]
+    if not inner:
+        return grid
+    out = np.unique(np.concatenate((grid, inner)))
+    keep = np.concatenate(([True], np.diff(out) > 1e-9))
+    merged: FloatArray = out[keep]
+    merged[-1] = horizon
+    return merged
 
 
 def simulate_paths(
@@ -129,6 +147,7 @@ def simulate_paths(
     seed: int | None = None,
     default: DefaultScenario | None = None,
     antithetic: bool = True,
+    dividends: DividendSchedule | None = None,
 ) -> SpotPaths:
     """Simulate ``n_paths`` share price paths on ``times`` (see the module docstring).
 
@@ -167,6 +186,10 @@ def simulate_paths(
         spots[:, k + 1] = s * np.exp(
             (mu - 0.5 * volatility**2) * dt[k] + volatility * math.sqrt(dt[k]) * z[:, k]
         )
+        if dividends is not None:
+            paid = sum(dividends.within(float(t[k]), float(t[k + 1])).amounts)
+            if paid > 0.0:
+                spots[:, k + 1] = np.maximum(spots[:, k + 1] - paid, 1e-12 * spots[:, k + 1])
         if u is not None and default is not None:
             hit = alive & (u[:, k] < -np.expm1(-p * dt[k]))
             default_index[hit] = k + 1

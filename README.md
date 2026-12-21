@@ -28,6 +28,7 @@ mathematical correctness, numerical stability, convergence and reproducibility.
 | 9 | Delta-hedge simulator: value surface from one PDE solve, GBM scenarios with optional Poisson default, carry, borrow fee, trading costs, exercise, P&L attribution (theta, gamma, carry, costs, default) and break-even volatility | `cbresearch.hedging` |
 | 10 | Calibration: implied volatility surface from listed calls and puts (American CRR), equity carry and borrow cost from put-call parity, volatility of a convertible (conversion price, bond horizon), volatility / spread / hazard rate implied by a market price | `cbresearch.calibration` |
 | 11 | Contract clauses: contingent conversion (stock price trigger until the free conversion date) in every pricer, make-whole table (extra shares on conversion after a call, fundamental change scenario) | `cbresearch.instruments.clauses`, `cbresearch.pricing.events` |
+| 12 | Discrete cash dividends: jump condition in the PDEs, escrowed model (Beneder–Vorst volatility) in the trees and closed forms, dividend protection, forecasts from the snapshot history, dividends in the hedge simulator | `cbresearch.market.dividends` |
 
 ```python
 from cbresearch.hedging import ValueSurface, simulate_paths, hedge_times, delta_hedge, HedgeCosts
@@ -142,7 +143,7 @@ from, how to calibrate it and where it is saved.
 
 * [`docs/theory/`](docs/theory/index.md): one note per model (conventions, bond floor,
   Black–Scholes approximation, CRR, trinomial, Tsiveriotis–Fernandes, TF PDE, Greeks,
-  convergence, AFV hedge model, delta hedging, calibration, contract clauses).
+  convergence, AFV hedge model, delta hedging, calibration, contract clauses, discrete dividends).
 * `notebooks/00_introduction/00_model_comparison.ipynb`: all models side by side, and why their
   prices differ (contract features, credit treatment, numerical error).
 * `notebooks/01_*` to `notebooks/06_*`, `notebooks/08_credit_models/` and

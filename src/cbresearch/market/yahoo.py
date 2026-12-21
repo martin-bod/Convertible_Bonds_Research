@@ -25,7 +25,7 @@ import math
 import ssl
 import urllib.request
 from dataclasses import asdict, dataclass, field
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
@@ -36,6 +36,7 @@ from cbresearch.calibration.vanilla import OptionKind, implied_vol
 from cbresearch.calibration.vol_surface import VolSurface
 from cbresearch.core.exceptions import ValidationError
 from cbresearch.instruments.schedule import year_fraction
+from cbresearch.market.dividends import DividendSchedule
 from cbresearch.market.market_data import MarketData
 from cbresearch.market.options import implied_volatility
 
@@ -71,6 +72,14 @@ class OptionQuote:
         return 0.5 * (self.bid + self.ask)
 
 
+def _add_years(day: date, years: int) -> date:
+    """Return the same day ``years`` later (29 February becomes 28 February)."""
+    try:
+        return day.replace(year=day.year + years)
+    except ValueError:
+        return day.replace(year=day.year + years, day=28)
+
+
 @dataclass(frozen=True, slots=True)
 class MarketSnapshot:
     """Market inputs observed on ``as_of`` for one underlying."""
@@ -94,6 +103,34 @@ class MarketSnapshot:
     rate_source: str = "US Treasury yields (Yahoo)"
     puts: list[OptionQuote] = field(default_factory=list)
     """Puts on the same expiries (empty in snapshots saved before puts were kept)."""
+    dividend_history: list[tuple[str, float]] = field(default_factory=list)
+    """``(ex-date, cash amount)`` of the last two years (empty in older snapshots)."""
+
+    def projected_dividends(self, until: date) -> DividendSchedule:
+        """Cash dividends going ex after ``as_of`` and up to ``until`` (years from ``as_of``).
+
+        Every dividend of the last 365 days is repeated each year on the same day,
+        with the same amount (no growth): this keeps the pattern of interim and final
+        dividends. Empty without history.
+        """
+        start = self.valuation_date
+        cutoff = start - timedelta(days=365)
+        recent = [(date.fromisoformat(d), a) for d, a in self.dividend_history]
+        recent = [(d, a) for d, a in recent if cutoff < d <= start and a > 0.0]
+        pairs: list[tuple[float, float]] = []
+        for day, amount in recent:
+            k = 1
+            while True:
+                nxt = _add_years(day, k)
+                if nxt > until:
+                    break
+                if nxt > start:
+                    pairs.append((year_fraction(start, nxt), amount))
+                k += 1
+        merged: dict[float, float] = {}
+        for t, a in pairs:
+            merged[t] = merged.get(t, 0.0) + a
+        return DividendSchedule.from_pairs(sorted(merged.items()))
 
     def implied_vol_at(self, strike: float) -> float:
         """Implied vol of the longest expiry at ``strike``, linear in strike, flat outside."""
@@ -225,6 +262,7 @@ class MarketSnapshot:
         raw: dict[str, Any] = json.loads(path.read_text())
         raw["options"] = [OptionQuote(**o) for o in raw["options"]]
         raw["puts"] = [OptionQuote(**o) for o in raw.get("puts", [])]
+        raw["dividend_history"] = [(str(d), float(a)) for d, a in raw.get("dividend_history", [])]
         return cls(**raw)
 
 
@@ -357,6 +395,12 @@ def fetch_snapshot(
     else:
         trailing = 0.0
     dividend_yield = math.log1p(trailing / spot)
+    two_years = history.index[-1] - np.timedelta64(730, "D")
+    dividend_history = [
+        (ts.date().isoformat(), float(a))
+        for ts, a in dividends.items()
+        if ts > two_years and float(a) > 0.0
+    ]
 
     maturity = year_fraction(as_of, maturity_date)
     yields: dict[str, float] = {}
@@ -426,6 +470,7 @@ def fetch_snapshot(
         currency=currency,
         rate_source=rate_source,
         puts=puts,
+        dividend_history=dividend_history,
     )
 
 

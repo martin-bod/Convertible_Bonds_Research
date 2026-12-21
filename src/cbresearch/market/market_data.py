@@ -1,9 +1,10 @@
 """Market inputs of the Version 1 models."""
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 from cbresearch.core.validation import require_finite, require_positive
 from cbresearch.market.curves import FlatCurve
+from cbresearch.market.dividends import DividendSchedule
 
 
 @dataclass(frozen=True, slots=True)
@@ -27,6 +28,11 @@ class MarketData:
         Annual cost ``b`` of borrowing the share to short it (stock loan fee, net of
         any rebate). The hedger's share drift is ``r − q − b``: the borrow cost acts
         like an extra dividend yield on the share, never on the bond floor.
+    dividends
+        Discrete cash dividends per share (ex-dates in years), on top of ``q``:
+        the PDEs apply the jump ``V(S, t⁻) = V(S − D, t⁺)``, the trees and the
+        closed forms the escrowed dividend model (see
+        :mod:`cbresearch.market.dividends`). Usually ``q = 0`` when they are given.
     """
 
     spot: float
@@ -35,6 +41,7 @@ class MarketData:
     dividend_yield: float = 0.0
     credit_spread: float = 0.0
     borrow_cost: float = 0.0
+    dividends: DividendSchedule = field(default_factory=DividendSchedule)
 
     def __post_init__(self) -> None:
         require_positive("spot", self.spot)
@@ -48,6 +55,10 @@ class MarketData:
     def equity_yield(self) -> float:
         """Yield ``q + b`` paid away by the share in the hedger's drift ``r − q − b``."""
         return self.dividend_yield + self.borrow_cost
+
+    def dividends_before(self, horizon: float) -> DividendSchedule:
+        """Discrete dividends going ex in ``(0, horizon)``."""
+        return self.dividends.within(0.0, horizon - 1e-9)
 
     @property
     def risky_rate(self) -> float:

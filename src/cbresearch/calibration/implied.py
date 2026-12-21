@@ -68,7 +68,8 @@ def implied_input(
     """Value of ``market.<field>`` at which ``pricer`` returns ``price``."""
 
     def gap(x: float) -> float:
-        return _quoted(pricer.price(bond, replace(market, **{field: x})), clean) - price
+        bumped = market.bumped(**{field: x - getattr(market, field)})
+        return _quoted(pricer.price(bond, bumped), clean) - price
 
     return solve_bracket(gap, *bracket)
 

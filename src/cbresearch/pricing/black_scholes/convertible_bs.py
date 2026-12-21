@@ -34,6 +34,7 @@ from dataclasses import dataclass
 
 from cbresearch.core.exceptions import ValidationError
 from cbresearch.instruments.convertible import ConvertibleBond
+from cbresearch.market.dividends import escrowed_spot
 from cbresearch.market.market_data import MarketData
 from cbresearch.pricing.base import PricingResult
 from cbresearch.pricing.black_scholes.vanilla import call_greeks, call_price
@@ -44,6 +45,9 @@ from cbresearch.risk.greeks import BASIS_POINT, CALENDAR_DAY, VOL_POINT, Greeks
 @dataclass(frozen=True, slots=True)
 class BlackScholesApproximation:
     """Bond floor plus κ European calls.
+
+    Discrete dividends use the escrowed model: the call is written on
+    ``S − PV(dividends before T)``.
 
     Parameters
     ----------
@@ -70,7 +74,9 @@ class BlackScholesApproximation:
         self._check(bond)
         floor = bond_floor(bond, market)
         call = call_price(
-            market.spot,
+            escrowed_spot(
+                market.spot, market.dividends_before(bond.maturity), market.rate, bond.maturity
+            ),
             bond.maturity_conversion_strike,
             bond.maturity,
             market.rate,
@@ -97,7 +103,9 @@ class BlackScholesApproximation:
         self._check(bond)
         kappa = bond.conversion_ratio
         g = call_greeks(
-            market.spot,
+            escrowed_spot(
+                market.spot, market.dividends_before(bond.maturity), market.rate, bond.maturity
+            ),
             bond.maturity_conversion_strike,
             bond.maturity,
             market.rate,

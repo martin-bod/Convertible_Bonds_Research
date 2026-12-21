@@ -21,7 +21,9 @@ from cbresearch.instruments.library import (
     available_terms,
     load_terms,
 )
+from cbresearch.instruments.schedule import year_fraction
 from cbresearch.market import MarketData
+from cbresearch.market.dividends import DividendSchedule
 from cbresearch.market.yahoo import MarketSnapshot, VolChoice, fetch_snapshot, snapshot_path
 
 MARKET_DATA = LIBRARY.parent / "data" / "market"
@@ -32,6 +34,10 @@ VOL_CHOICES: dict[str, VolChoice] = {
     "Implied at the conversion price": "conversion",
     "Implied at the money": "atm",
     "Historical 1 year": "historical",
+}
+DIVIDEND_MODES: dict[str, str] = {
+    "Continuous yield (trailing 12 months)": "yield",
+    "Discrete (last 12 months repeated)": "discrete",
 }
 CONVERSION_MODES: dict[str, ConversionMode] = {
     "Contingent (stock price trigger until the free period)": "contingent",
@@ -196,11 +202,42 @@ def bond_horizon(snap: MarketSnapshot, terms: TermSheet) -> float:
     return convertible_horizon(terms.to_bond(snap.valuation_date))
 
 
-def market_inputs(snap: MarketSnapshot, terms: TermSheet, vol: VolChoice) -> MarketInputs:
+def discrete_dividends(
+    snap: MarketSnapshot, terms: TermSheet, valuation_date: date | None = None
+) -> DividendSchedule:
+    """Projected cash dividends to price with, seen from ``valuation_date``.
+
+    The dividends of the snapshot's last 12 months are repeated up to the bond
+    maturity (:meth:`MarketSnapshot.projected_dividends`), then reduced for the
+    dividend protection (:meth:`TermSheet.priced_dividends`).
+    """
+    projected = terms.priced_dividends(snap.projected_dividends(terms.maturity_date), snap.spot)
+    day = valuation_date or snap.valuation_date
+    return projected.rolled(year_fraction(snap.valuation_date, day))
+
+
+def uses_discrete_dividends(snap: MarketSnapshot | None, mode_label: str) -> bool:
+    """Whether the discrete mode applies (it needs a snapshot with dividend history)."""
+    return (
+        snap is not None
+        and DIVIDEND_MODES.get(mode_label) == "discrete"
+        and bool(snap.dividend_history)
+    )
+
+
+def market_inputs(
+    snap: MarketSnapshot,
+    terms: TermSheet,
+    vol: VolChoice,
+    dividends: str = "yield",
+) -> MarketInputs:
     """Form values of the market frame from a snapshot.
 
     The dividend yield is the one to price with given the bond's dividend
-    protection (:meth:`TermSheet.priced_dividend_yield`). With ``vol="surface"`` the
+    protection (:meth:`TermSheet.priced_dividend_yield`); it is 0 with
+    ``dividends="discrete"`` when the snapshot has a dividend history, the
+    dividends then being priced as cash amounts (:func:`discrete_dividends`).
+    With ``vol="surface"`` the
     volatility is the calibrated surface at the conversion price and the bond's
     horizon. The borrow cost is the one implied by put-call parity when the
     snapshot has puts, else 0.
@@ -215,6 +252,8 @@ def market_inputs(snap: MarketSnapshot, terms: TermSheet, vol: VolChoice) -> Mar
         sigma = "conversion" if vol == "surface" else vol
     md = snap.to_market_data(terms.conversion_price, sigma)
     q = terms.priced_dividend_yield(md.dividend_yield)
+    if dividends == "discrete" and snap.dividend_history:
+        q = 0.0
     b = cal.borrow_cost or 0.0
     return MarketInputs(md.spot, md.volatility, md.rate, q, md.credit_spread, b)
 
@@ -232,6 +271,20 @@ def snapshot_rows(snap: MarketSnapshot, terms: TermSheet) -> list[tuple[str, str
         ("Trailing dividend yield", f"{snap.dividend_yield:.2%}"),
         ("Dividend protection", terms.dividend_protection),
     ]
+    if snap.dividend_history:
+        projected = snap.projected_dividends(terms.maturity_date)
+        priced = discrete_dividends(snap, terms)
+        if len(projected):
+            first = projected.dividends[0]
+            rows.append(
+                (
+                    "Projected dividends to maturity",
+                    f"{len(projected)}, next in {first.time * 365:.0f} d: {first.amount:.4g}",
+                )
+            )
+            rows.append(("Priced after protection", f"{sum(priced.amounts):.4g} in total"))
+    else:
+        rows.append(("Dividend history", "not in this snapshot: discrete mode uses the yield"))
     if not snap.options:
         rows.append(("Implied vol", "no listed options: historical vol used"))
     else:
@@ -335,6 +388,7 @@ def compare(
 
 __all__ = [
     "CONVERSION_MODES",
+    "DIVIDEND_MODES",
     "MARKET_DATA",
     "VERIFY_TARGETS",
     "VOL_CHOICES",
@@ -346,11 +400,13 @@ __all__ = [
     "bond_horizon",
     "calibrate",
     "compare",
+    "discrete_dividends",
     "download_snapshot",
     "input_gaps",
     "market_inputs",
     "saved_snapshots",
     "snapshot_rows",
     "term_rows",
+    "uses_discrete_dividends",
     "verify_map",
 ]

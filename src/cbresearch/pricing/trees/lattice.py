@@ -175,6 +175,28 @@ class TrinomialGeometry:
 
 
 @dataclass(frozen=True, slots=True)
+class EscrowedGeometry:
+    r"""Lattice on ``S* = S − PV(dividends)`` with the dividends added back at each node.
+
+    ``offsets[n]`` is the value at ``t_n`` of the cash dividends going ex at or after
+    ``t_n`` (a node on an ex-date is cum-dividend), so node spots are
+    ``S*_{n,j} + offsets[n]`` and the transition probabilities are those of ``S*``.
+    """
+
+    base: LatticeGeometry
+    offsets: FloatArray
+
+    def spots(self, level: int) -> FloatArray:
+        """Share prices at ``level``: escrowed spot plus the remaining dividends."""
+        out: FloatArray = self.base.spots(level) + self.offsets[level]
+        return out
+
+    def expectation(self, next_values: FloatArray) -> FloatArray:
+        """Return the expectation of the underlying escrowed lattice."""
+        return self.base.expectation(next_values)
+
+
+@dataclass(frozen=True, slots=True)
 class LatticeLevel:
     """Values stored at one of the first lattice levels (used for Greeks)."""
 

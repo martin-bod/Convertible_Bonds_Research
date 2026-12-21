@@ -221,26 +221,31 @@ implicite, ou l'inverse pour un émetteur sans options.
 
 ## 7. Dividendes : ce qui est modélisé, ce qui ne l'est pas
 
-**Aujourd'hui** : un **rendement continu** q = dividendes des 12 derniers mois / spot,
-appliqué sur toute la vie de l'obligation. Il est modifiable à la main, par exemple pour
-mettre un rendement *anticipé*.
+**Deux modes** (*Dividends* dans la colonne des données de marché) :
+- *Continuous yield* : q = dividendes des 12 derniers mois / spot, appliqué sur toute la
+  vie de l'obligation. Il est modifiable à la main, par exemple pour mettre un rendement
+  *anticipé*.
+- *Discrete* : chaque dividende des 12 derniers mois est répété chaque année au même jour
+  jusqu'à l'échéance, en montant cash ; l'action chute de D à chaque détachement
+  (condition de saut V(S, t⁻) = V(S − D, t⁺) dans les PDE, modèle escrowed dans les
+  arbres). q est alors mis à 0. Il faut un snapshot téléchargé depuis la version
+  « dividendes discrets » (les anciens gardent le rendement). Note théorique 13.
 
 **Protection contre les dividendes** (`dividend_protection.type` du term sheet), appliquée
 quand un snapshot remplit le marché :
 - `full` : le ratio de conversion est relevé à chaque dividende (clause américaine
   habituelle CR' = CR0 · SP0 / (SP0 − C)) ; le porteur est compensé, on price avec **q = 0** ;
-- `threshold` : seuls les dividendes au-delà de `threshold_yield` sont compensés ; q est
-  plafonné à ce seuil ;
+- `threshold` : seuls les dividendes au-delà du seuil sont compensés ; q est plafonné à
+  `threshold_yield`, et chaque dividende discret à `threshold_amount` (ou à sa part du
+  seuil annuel) ;
 - `none` ou `unknown` : le rendement complet est utilisé (prudent pour le porteur).
 
 **Ce qui manque** (améliorations prévues) :
-1. **Dividendes discrets aux dates prévues.** Chaque dividende fait chuter l'action de D à
-   sa date de détachement. Dans la PDE, cela correspond à la condition
-   V(S, t⁻) = V(S − D, t⁺), avec une interpolation sur la grille. Les prévisions viennent
-   de l'historique, des annonces, ou de la parité put-call des options. Pour un émetteur
-   qui verse peu ou pas de dividende (Amazon), l'effet est nul.
-2. **Mécanique exacte de la protection.** L'ajustement est appliqué sous forme de rendement
-   (q = 0 ou plafonné), pas dividende par dividende sur le ratio de conversion.
+1. **Prévisions à partir des annonces ou des options.** La projection répète les 12
+   derniers mois, sans croissance.
+2. **Mécanique exacte de la protection.** Une protection complète est valorisée comme
+   « pas de dividende », pas dividende par dividende sur le ratio de conversion (κ comme
+   seconde variable d'état).
 
 Pour Amazon, la clause n'a pas encore été lue (`unknown`), mais Amazon ne verse pas de dividende.
 
@@ -266,7 +271,7 @@ Voir [`library/README.md`](../../library/README.md) (en anglais). En résumé :
 |---|---|---|
 | Déclencheur de conversion contingente appliqué instantanément | Pas de moyenne sur 20 jours sur 30, pas de décalage trimestriel, pas de condition de parité | Déclencheur dépendant du chemin (Monte Carlo) |
 | Vol plate dans les pricers, courbes de taux et de crédit plates | La surface est lue en un point (prix de conversion, horizon) ; pas de vol locale ni stochastique | Vol locale dans la PDE ; courbes de taux et de crédit |
-| Dividendes en rendement continu, sans protection | Voir § 7 | Dividendes discrets, clause de protection |
+| Dividendes discrets répétés à partir des 12 derniers mois ; protection valorisée comme « pas de dividende » | Voir § 7 | Prévisions à partir des annonces ; κ comme variable d'état |
 | Coût d'emprunt par la parité put-call, plancher à 0 | Le financement des options se mélange à b | Taux IB via l'API |
 | Pas de prix de marché automatique | Saisie manuelle | TRACE |
 | Clauses événementielles (cleanup call, put sur changement de contrôle) | Non valorisées ; make-whole sur call valorisé, OPA en scénario (`cbresearch.pricing.events`) | Intensité d'OPA |

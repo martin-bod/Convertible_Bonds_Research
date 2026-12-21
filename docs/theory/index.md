@@ -20,6 +20,7 @@ two can be checked against each other.
 | 10 | [Delta hedging and P&L attribution](10_delta_hedging.md) | `hedging/` |
 | 11 | [Calibration of the market inputs](11_calibration.md) | `calibration/`, `market/yahoo.py` |
 | 12 | [Contract clauses: contingent conversion and make-whole](12_contract_clauses.md) | `instruments/clauses.py`, `pricing/policy.py`, `pricing/events.py` |
+| 13 | [Discrete dividends](13_discrete_dividends.md) | `market/dividends.py`, PDEs, `pricing/trees/engine.py` |
 
 ## Three quantities that must not be confused
 

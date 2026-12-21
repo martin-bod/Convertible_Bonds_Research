@@ -236,7 +236,8 @@ def delta_hedge(
         # carry over the step
         rate = r + fs * (cash < 0.0)
         interest = cash * np.expm1(rate * dt)
-        dividends = np.where(open_, -held * q * s0 * dt, 0.0)
+        paid = sum(market.dividends.within(t0, t1).amounts)  # discrete, owed by the short
+        dividends = np.where(open_, -held * (q * s0 * dt + paid), 0.0)
         borrow = np.where(open_, -b * np.maximum(held, 0.0) * s0 * dt, 0.0)
         in_step = (pay_times > t0 + _TIME_TOL) & (pay_times <= t1 + _TIME_TOL)
         in_step &= pay_times < T - _TIME_TOL  # the final coupon is part of the payoff

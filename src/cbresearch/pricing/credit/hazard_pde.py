@@ -76,6 +76,7 @@ from cbresearch.core.exceptions import ValidationError
 from cbresearch.core.types import FloatArray
 from cbresearch.core.validation import require_int_at_least, require_positive
 from cbresearch.instruments.convertible import ConvertibleBond
+from cbresearch.market.dividends import ex_dividend_values
 from cbresearch.market.market_data import MarketData
 from cbresearch.pricing.base import PricingResult
 from cbresearch.pricing.bond.bond_floor import bond_floor
@@ -84,6 +85,7 @@ from cbresearch.pricing.finite_difference.contract import (
     build_contract_grid,
     cell_averaged_maturity_values,
     conversion_cash,
+    dividend_amounts,
     exercise_obstacles,
 )
 from cbresearch.pricing.finite_difference.grid import LogSpaceGrid
@@ -266,10 +268,12 @@ class HazardPDEPricer:
         grid = grid or self.build_grid(bond, market)
         if not grid.x[0] < math.log(market.spot) < grid.x[-1]:
             raise ValidationError("spot outside the PDE grid")
-        times = event_aligned_times(bond, self.n_time)
+        ex_dates = market.dividends_before(bond.maturity).times
+        times = event_aligned_times(bond, self.n_time, ex_dates)
         terms = build_contract_terms(bond, times)
-        events = event_times(bond)
+        events = np.concatenate((event_times(bond), ex_dates))
         is_event = np.array([np.min(np.abs(events - t)) < _TIME_TOL for t in times])
+        dividends = dividend_amounts(times, market, bond.maturity)
 
         m = self.model
         S = grid.spots
@@ -312,6 +316,11 @@ class HazardPDEPricer:
             max_iters = max(max_iters, iters)
             if keep_history:
                 rows.append(V)
+            if dividends[n] > 0.0:
+                # ex-dividend jump, then the rights on the cum-dividend share
+                V = setup.project(ex_dividend_values(S, V, float(dividends[n])), n)
+                if coupled:
+                    B = np.minimum(ex_dividend_values(S, B, float(dividends[n])), V)
 
             # coupon paid after the (ex-coupon) exercise decisions: V(t-) = V(t+) + K
             V = V + terms.coupon[n]

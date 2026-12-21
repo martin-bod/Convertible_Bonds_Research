@@ -25,6 +25,7 @@ from cbresearch.instruments.schedule import (
     PutSchedule,
     year_fraction,
 )
+from cbresearch.market.dividends import DividendSchedule
 
 LIBRARY = Path(__file__).resolve().parents[3] / "library"
 """Default library folder (``<project>/library``)."""
@@ -134,6 +135,26 @@ class TermSheet:
             threshold = float(self.raw["dividend_protection"]["threshold_yield"])
             return min(dividend_yield, threshold)
         return dividend_yield
+
+    def priced_dividends(self, dividends: DividendSchedule, spot: float) -> DividendSchedule:
+        """Discrete dividends to price with, given the dividend protection.
+
+        Same rule as :meth:`priced_dividend_yield`: **full** protection compensates
+        every cash dividend (none is priced); a **threshold** keeps each dividend up
+        to ``threshold_amount`` per share, or else up to its share of
+        ``threshold_yield × spot`` (the yearly threshold split over the payments of
+        the first year); ``none`` or ``unknown`` keep them all.
+        """
+        kind = self.dividend_protection
+        if kind == "full":
+            return DividendSchedule()
+        if kind == "threshold":
+            dp = self.raw["dividend_protection"]
+            if "threshold_amount" in dp:
+                return dividends.capped(float(dp["threshold_amount"]))
+            per_year = max(len(dividends.within(0.0, 1.0)), 1)
+            return dividends.capped(float(dp["threshold_yield"]) * spot / per_year)
+        return dividends
 
     def coupon_dates(self) -> list[date]:
         """Every coupon payment date, from the first coupon to maturity (none if zero)."""

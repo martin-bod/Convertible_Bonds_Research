@@ -31,6 +31,7 @@ from scipy.special import ndtr
 
 from cbresearch.core.exceptions import ValidationError
 from cbresearch.instruments.convertible import ConvertibleBond
+from cbresearch.market.dividends import escrowed_spot
 from cbresearch.market.market_data import MarketData
 from cbresearch.pricing.base import PricingResult
 from cbresearch.pricing.black_scholes.vanilla import d1_d2
@@ -57,8 +58,10 @@ class TFEuropeanClosedForm:
         T = bond.maturity
         y = market.risky_rate
         strike = bond.maturity_conversion_strike
-        d1, d2 = d1_d2(market.spot, strike, T, market.rate, market.equity_yield, market.volatility)
-        equity = bond.conversion_ratio * market.spot * math.exp(-market.equity_yield * T) * ndtr(d1)
+        # discrete dividends: escrowed model, the option is written on S − PV(D)
+        spot = escrowed_spot(market.spot, market.dividends_before(T), market.rate, T)
+        d1, d2 = d1_d2(spot, strike, T, market.rate, market.equity_yield, market.volatility)
+        equity = bond.conversion_ratio * spot * math.exp(-market.equity_yield * T) * ndtr(d1)
         early = [
             (t, c)
             for t, c in zip(bond.coupons.payment_times, bond.coupons.amounts, strict=True)

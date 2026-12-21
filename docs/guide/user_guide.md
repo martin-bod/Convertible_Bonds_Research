@@ -229,25 +229,30 @@ r_c = 0.69%):
 
 ## 8. Dividends: what is modelled and what is not
 
-**Today:** a **continuous yield** q = trailing 12-month dividends / spot, applied over the
-whole life of the bond. It can be overridden by hand, for example with an *expected*
-yield.
+**Two modes** (*Dividends* in the market data column):
+- *Continuous yield*: q = trailing 12-month dividends / spot, applied over the whole life
+  of the bond. It can be overridden by hand, for example with an *expected* yield.
+- *Discrete*: every dividend of the last 12 months is repeated each year on the same day
+  up to maturity, as a cash amount; the share drops by D on each ex-date (jump condition
+  V(S, t⁻) = V(S − D, t⁺) in the PDEs, escrowed model in the trees). q is then set to 0.
+  It needs a snapshot downloaded since the discrete-dividend release (older ones keep the
+  yield). Theory note 13.
 
 **Dividend protection** (`dividend_protection.type` in the term sheet) is applied when the
 market is filled from a snapshot:
 - `full`: the conversion rate is raised for every cash dividend (the usual US clause
   CR' = CR0 · SP0 / (SP0 − C)); the holder is compensated, so the bond is priced with
   **q = 0**;
-- `threshold`: only dividends above `threshold_yield` are compensated; q is capped at it;
+- `threshold`: only dividends above the threshold are compensated; q is capped at
+  `threshold_yield`, and each discrete dividend at `threshold_amount` (or its share of the
+  yearly threshold);
 - `none` or `unknown`: the full trailing yield is used (conservative for the holder).
 
 **Not yet modelled** (planned):
-1. **Discrete dividends on forecast dates.** The share drops by D on each ex-date. In the
-   PDE this is the jump condition V(S, t⁻) = V(S − D, t⁺), with interpolation on the
-   grid. Forecasts come from history, announcements or option put-call parity. There is
-   no effect for issuers that pay little or nothing (Amazon).
-2. **Exact protection mechanics.** The adjustment is applied as a yield (q = 0 or capped),
-   not dividend by dividend on the conversion ratio along each path.
+1. **Forecasts from announcements or option prices.** The projection repeats the last 12
+   months without growth.
+2. **Exact protection mechanics.** Full protection is priced as no dividend, not dividend
+   by dividend on the conversion ratio along each path (κ as a second state variable).
 
 ---
 
@@ -273,7 +278,7 @@ See [`library/README.md`](../../library/README.md). In short:
 |---|---|---|
 | Contingent conversion trigger applied instantaneously | No 20-of-30-day averaging, no quarterly look-back, no parity condition | Path-dependent trigger (Monte Carlo) |
 | Flat vol in the pricers, flat rate and credit curves | The surface is read at one point (conversion price, horizon); no local or stochastic vol | Local vol in the PDE; rate and credit curves |
-| Dividends as a continuous yield, no protection | See § 8 | Discrete dividends, protection clause |
+| Discrete dividends repeated from the last 12 months; protection as "no dividend" | See § 8 | Forecasts from announcements; κ as a state variable |
 | Borrow cost from put-call parity, floored at 0 | Funding basis of the options mixed with b | IB API rate |
 | No automatic market price | Typed in | TRACE |
 | Event-driven clauses (cleanup call, fundamental-change put) | Not priced; make-whole on call priced, takeover as a scenario (`cbresearch.pricing.events`) | Takeover intensity |

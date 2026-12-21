@@ -87,6 +87,21 @@ def cell_averaged_maturity_values(
     return cash + equity, cash
 
 
+def dividend_amounts(times: FloatArray, market: MarketData, maturity: float) -> FloatArray:
+    """Cash dividend going ex at each time node (0 where none), ex-dates in ``(0, T)``.
+
+    The ex-dates must lie on the grid (see
+    :func:`~cbresearch.pricing.time_grid.event_aligned_times` with ``extra``).
+    """
+    out = np.zeros(len(times))
+    for d in market.dividends_before(maturity).dividends:
+        k = int(np.argmin(np.abs(times - d.time)))
+        if abs(times[k] - d.time) > 1e-9:
+            raise ValueError(f"ex-dividend time {d.time} is not on the time grid")
+        out[k] += d.amount
+    return out
+
+
 def conversion_cash(bond: ConvertibleBond, terms: ContractTerms, n: int) -> float:
     """Cash paid with the shares on conversion at time level ``n``."""
     return float(terms.accrued[n]) if bond.accrued_on_conversion else 0.0

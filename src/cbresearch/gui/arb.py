@@ -10,6 +10,7 @@ Run with ``python -m cbresearch.gui.arb``.
 """
 
 import tkinter as tk
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 from tkinter import messagebox, simpledialog, ttk
@@ -18,18 +19,21 @@ from typing import Any
 from cbresearch.gui.app import INK_2, MARKET_FIELDS, Field, InputError, PricerApp
 from cbresearch.gui.library_service import (
     CONVERSION_MODES,
+    DIVIDEND_MODES,
     VOL_CHOICES,
     Comparison,
     bond_at,
     bond_choices,
     calibrate,
     compare,
+    discrete_dividends,
     download_snapshot,
     input_gaps,
     market_inputs,
     saved_snapshots,
     snapshot_rows,
     term_rows,
+    uses_discrete_dividends,
     verify_map,
 )
 from cbresearch.gui.param_sets import (
@@ -126,7 +130,7 @@ class ArbApp(PricerApp):
         data = ttk.LabelFrame(top, text="Parameter sets and market data", padding=8)
         data.grid(row=0, column=1, sticky="nsew", padx=6)
         data.columnconfigure(1, weight=1)
-        data.rowconfigure(8, weight=1)
+        data.rowconfigure(9, weight=1)
         self.set_box = self._combo(data, 0, "param_set", "Parameter set", [NO_SET])
         buttons = ttk.Frame(data)
         buttons.grid(row=1, column=0, columnspan=3, sticky="ew", pady=(2, 0))
@@ -157,11 +161,13 @@ class ArbApp(PricerApp):
         self.snap_box.bind("<<ComboboxSelected>>", lambda _e: self._on_snapshot_change())
         vol = self._combo(data, 6, "vol_choice", "Volatility", list(VOL_CHOICES))
         vol.bind("<<ComboboxSelected>>", lambda _e: self._fill_market())
+        divs = self._combo(data, 7, "dividend_mode", "Dividends", list(DIVIDEND_MODES))
+        divs.bind("<<ComboboxSelected>>", lambda _e: self._fill_market())
         self.download_btn = ttk.Button(
             data, text="Download today (Yahoo + FRED)", command=self._on_download
         )
-        self.download_btn.grid(row=7, column=0, columnspan=3, sticky="ew", pady=(4, 0))
-        self.snap_tree = self._info_tree(data, 8, 5)
+        self.download_btn.grid(row=8, column=0, columnspan=3, sticky="ew", pady=(4, 0))
+        self.snap_tree = self._info_tree(data, 9, 5)
 
         market = ttk.LabelFrame(top, text="Market (snapshot or by hand)", padding=8)
         market.grid(row=0, column=2, sticky="nsew", padx=6)
@@ -278,7 +284,8 @@ class ArbApp(PricerApp):
             return
         vol = VOL_CHOICES[self.vars["vol_choice"].get()]
         try:
-            values = market_inputs(self.snapshot, self.terms, vol)
+            mode = DIVIDEND_MODES[self.vars["dividend_mode"].get()]
+            values = market_inputs(self.snapshot, self.terms, vol, mode)
         except Exception as exc:
             messagebox.showerror("Market data", str(exc), parent=self.root)
             return
@@ -298,6 +305,12 @@ class ArbApp(PricerApp):
             raise InputError(f"“Valuation date”: “{text}” is not YYYY-MM-DD.") from exc
         bond = bond_at(self.terms, day, self.vars["conversion_mode"].get())
         market = MarketInputs(**{x.key: self._num(x) for x in MARKET_FIELDS}).to_market()
+        if self.snapshot is not None and uses_discrete_dividends(
+            self.snapshot, self.vars["dividend_mode"].get()
+        ):
+            # cash dividends on top of the form's yield (set to 0 from the snapshot)
+            schedule = discrete_dividends(self.snapshot, self.terms, day)
+            market = replace(market, dividends=schedule)
         self.market_price = self._read(MARKET_PRICE, optional=True)
         return bond, market, self._model_spec()
 
@@ -350,6 +363,7 @@ class ArbApp(PricerApp):
             market_price=self.market_price,
             conversion_mode=self.vars["conversion_mode"].get(),
             vol_choice=self.vars["vol_choice"].get(),
+            dividend_mode=self.vars["dividend_mode"].get(),
             snapshot=None if snapshot == NO_SNAPSHOT else snapshot,
             note=self.vars["note"].get().strip(),
         )
@@ -412,6 +426,8 @@ class ArbApp(PricerApp):
             self.vars["conversion_mode"].set(params.conversion_mode)
         if params.vol_choice in VOL_CHOICES:
             self.vars["vol_choice"].set(params.vol_choice)
+        if params.dividend_mode in DIVIDEND_MODES:
+            self.vars["dividend_mode"].set(params.dividend_mode)
         self.vars["note"].set(params.note)
         self._apply_model(params.model)
         self._refresh_verify()

@@ -101,15 +101,22 @@ def event_times(bond: ConvertibleBond) -> FloatArray:
     return out
 
 
-def event_aligned_times(bond: ConvertibleBond, n_steps: int) -> FloatArray:
+def event_aligned_times(
+    bond: ConvertibleBond, n_steps: int, extra: tuple[float, ...] = ()
+) -> FloatArray:
     """Grid with every event date on a node and step size close to ``T / n_steps``.
 
     Each interval between consecutive events is split into
-    ``ceil(length / (T / n_steps))`` equal steps.
+    ``ceil(length / (T / n_steps))`` equal steps. ``extra`` adds event times in
+    ``(0, T)``, such as ex-dividend dates.
     """
     require_int_at_least("n_steps", n_steps, 1)
     dt = bond.maturity / n_steps
     ev = event_times(bond)
+    if extra:
+        inner = [t for t in extra if _TIME_TOL < t < bond.maturity - _TIME_TOL]
+        ev = np.unique(np.concatenate((ev, inner)))
+        ev = ev[np.concatenate(([True], np.diff(ev) > _TIME_TOL))]
     pieces = [ev[:1]]
     for a, b in itertools.pairwise(ev):
         m = max(1, math.ceil((b - a) / dt - 1e-9))

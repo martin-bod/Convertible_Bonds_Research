@@ -43,7 +43,12 @@ Discretisation
 --------------
 * Uniform grid in ``x`` over ``ln S0 ± width·σ√T`` (extended to cover the
   conversion strike and call/put levels), shifted so that ``S0`` is a node.
-* Time grid with every contract event on a node (exact coupon and exercise dates).
+* Time grid with every contract event on a node (exact coupon and exercise dates,
+  and the ex-dates of the discrete dividends of the market).
+* Discrete dividends: after the step to an ex-date ``t_d`` (rights applied at
+  ``t_d⁺``), ``V`` and ``C`` take the jump ``V(S, t_d⁻) = V(S − D, t_d⁺)``
+  (linear interpolation in ``S``) and the rights are applied again on the
+  cum-dividend share (:mod:`cbresearch.market.dividends`).
 * Crank–Nicolson (``θ = ½``) with **Rannacher start-up**: the first
   ``rannacher_steps`` steps after maturity and after each event date are replaced
   by two fully implicit half-steps each. Without it, the payoff kink and the
@@ -69,6 +74,7 @@ from cbresearch.core.exceptions import ValidationError
 from cbresearch.core.types import FloatArray
 from cbresearch.core.validation import require_int_at_least, require_positive
 from cbresearch.instruments.convertible import ConvertibleBond
+from cbresearch.market.dividends import ex_dividend_values
 from cbresearch.market.market_data import MarketData
 from cbresearch.pricing.base import PricingResult
 from cbresearch.pricing.bond.bond_floor import bond_floor
@@ -76,6 +82,7 @@ from cbresearch.pricing.finite_difference.contract import (
     build_contract_grid,
     cell_averaged_maturity_values,
     conversion_cash,
+    dividend_amounts,
     exercise_obstacles,
 )
 from cbresearch.pricing.finite_difference.grid import LogSpaceGrid
@@ -202,10 +209,12 @@ class TFPDEPricer:
         grid = grid or self.build_grid(bond, market)
         if not grid.x[0] < math.log(market.spot) < grid.x[-1]:
             raise ValidationError("spot outside the PDE grid")
-        times = event_aligned_times(bond, self.n_time)
+        ex_dates = market.dividends_before(bond.maturity).times
+        times = event_aligned_times(bond, self.n_time, ex_dates)
         terms = build_contract_terms(bond, times)
-        events = event_times(bond)
+        events = np.concatenate((event_times(bond), ex_dates))
         is_event = np.array([np.min(np.abs(events - t)) < _TIME_TOL for t in times])
+        dividends = dividend_amounts(times, market, bond.maturity)
 
         sigma, r, q, y = market.volatility, market.rate, market.equity_yield, market.risky_rate
         nu = r - q - 0.5 * sigma**2
@@ -283,6 +292,11 @@ class TFPDEPricer:
                 C = np.minimum(C, V)
             if keep_history:
                 rows.append(V)
+            if dividends[n] > 0.0:
+                # ex-dividend: V(S, t-) = V(S - D, t+), then the rights on the cum share
+                V = ex_dividend_values(S, V, float(dividends[n]))
+                C = ex_dividend_values(S, C, float(dividends[n]))
+                V, C = policy(V, C, n)
             # coupon paid after the (ex-coupon) exercise decisions: V(t-) = V(t+) + K
             V = V + terms.coupon[n]
             C = C + terms.coupon[n]

@@ -49,6 +49,7 @@ class ParamSet:
     market_price: float | None = None
     conversion_mode: str = ""
     vol_choice: str = ""
+    dividend_mode: str = ""
     snapshot: str | None = None
     note: str = ""
     updated: str = ""
@@ -78,6 +79,7 @@ class ParamSet:
             market_price=raw.get("market_price"),
             conversion_mode=raw.get("conversion_mode", ""),
             vol_choice=raw.get("vol_choice", ""),
+            dividend_mode=raw.get("dividend_mode", ""),
             snapshot=raw.get("snapshot"),
             note=raw.get("note", ""),
             updated=raw.get("updated", ""),
