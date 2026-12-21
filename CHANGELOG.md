@@ -6,6 +6,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- `scripts/refresh_snapshots.py`: downloads today's snapshot of every bond of the library
+  (or the ones named) and prints the option count, the expiries kept in the surface, the
+  borrow cost and the credit spread source. The five snapshots of 2026-12-21 are the
+  first with calls and puts on six expiries (the earlier ones, downloaded before the
+  calibration release, had calls on one expiry): the surfaces and Dupire local
+  volatilities now have a real term structure, with no clipped point, and European
+  options priced in local vol match the smoothed surface within 0.2 vol point.
+- `download_snapshot` (and *Download today* in the GUI): when FRED refuses the request
+  (HTTP 403, as it now does for some automated clients), the credit spread of the latest
+  saved snapshot is carried over and `credit_source` says so.
 - Local volatility: `cbresearch.calibration.dupire_local_vol` builds `σ(S, t)` from the
   calibrated implied surface with Dupire's formula in total variance (quadratic smile
   per expiry, smooth bounded `tanh` wings, smile held in standardised moneyness `k/√T`
@@ -197,6 +207,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   instant before a coupon to avoid paying it, which lowered the AFV benchmark by about 1.5.
 
 ### Fixed
+- Volatility surface: a strike whose out-of-the-money quote is missing is no longer read
+  from the deep in-the-money option (only within 5% of the forward, `itm_band`). Stale
+  deep in-the-money puts read as 48–107% volatilities on Amazon's two-month expiry,
+  bent the smoothed smile and clipped 763 local volatilities.
 - Penalty iteration of the PDE obstacle step: a repeated pair of active sets of any period
   (not only period 2) now stops the iteration. It made the TF PDE fail to converge on
   Strategy 0% 2030 (σ = 86%, soft call and put) at 1600 × 1000.

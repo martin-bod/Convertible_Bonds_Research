@@ -60,7 +60,9 @@ Both share the same pricing back end, so a price in one is reproducible in the o
      makes the call a make-whole event (Strategy 2030B).
 3. **Market data** (column 2):
    - pick a saved **snapshot**, or press **Download today** (Yahoo + FRED; saved in
-     `data/market/`);
+     `data/market/`; if FRED refuses the request, the credit spread of the latest
+     snapshot is carried over and its source says so). To refresh every bond at once:
+     `python scripts/refresh_snapshots.py`;
    - pick the **volatility**: calibrated surface at the conversion price and the bond's
      horizon (recommended, default), implied at the conversion price or at the money on
      the longest expiry, or 1-year historical; or **local volatility (Dupire)**: the

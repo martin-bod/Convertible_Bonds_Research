@@ -56,7 +56,14 @@ $y$ to $10^{-5}$; the European reading of the same quotes gives $1.67\%$, a 47 b
 For each expiry $T_i$, the forward is $F_i = S e^{(r-y)T_i}$. Each strike is read from
 its **out-of-the-money** option: puts below the forward, calls above. These are the
 liquid quotes and, for American options, the ones with the smallest early-exercise
-premium.
+premium. When the out-of-the-money quote is missing (wide spread, no bid), the
+in-the-money option stands in only near the forward, $|\ln(K/F)| \le 5\%$. Deep in
+the money, quotes are wide and stale and their implied volatility is meaningless: on
+Amazon at two months (December 2026), the puts 30–40% in the money were quoted up to
+16 above intrinsic value and read as 48% and 107% volatilities against 32% for the
+neighbouring calls. Those two points bent the smoothed smile of the expiry (10.6 vol
+points of fit error) and made 763 local volatilities clip (note 16); without them the
+fit error is 0.5 point and nothing clips.
 
 Interpolation is done in total variance $w = \sigma^2 T$ against log-moneyness
 $k = \ln(K/F)$:
@@ -76,8 +83,8 @@ else the maturity. `convertible_volatility` reads the surface there. Listed opti
 rarely go beyond 2–3 years, so a 5-year convertible uses the last expiry's volatility at
 the same log-moneyness.
 
-This is a single-point reading. A local-volatility PDE would use the whole surface; it
-is on the roadmap.
+This is a single-point reading. The local-volatility models use the whole surface
+(note 16).
 
 ## Implied inputs
 

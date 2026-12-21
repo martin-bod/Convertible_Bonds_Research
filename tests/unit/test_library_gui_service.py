@@ -173,3 +173,48 @@ def test_local_volatility_from_a_saved_snapshot() -> None:
     assert bumped.local_vol is not None
     assert bumped.local_vol.shift == pytest.approx(0.02)
     assert clean_price(bond, market, SPEC) != pytest.approx(clean_price(bond, flat, SPEC), abs=1e-3)
+
+
+def test_download_carries_the_spread_over_when_fred_refuses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import io
+    import urllib.error
+    from email.message import Message
+
+    import cbresearch.gui.library_service as ls
+
+    terms = load_terms(BOND)
+    old = dataclasses.replace(
+        _snapshot(), as_of="2026-12-10", credit_spread=0.0123, credit_source="FRED X (2026-12-09)"
+    )
+    old.save(ls.snapshot_path(BOND, old.as_of, tmp_path))
+    calls: list[float | None] = []
+
+    def fake_fetch(*_: object, credit_spread: float | None = None, **__: object) -> MarketSnapshot:
+        calls.append(credit_spread)
+        if credit_spread is None:
+            url = "https://fred.stlouisfed.org/graph/fredgraph.csv?id=X"
+            raise urllib.error.HTTPError(url, 403, "Forbidden", Message(), io.BytesIO())
+        return dataclasses.replace(
+            _snapshot(), as_of="2026-12-21", credit_spread=credit_spread, credit_source="user input"
+        )
+
+    monkeypatch.setattr(ls, "fetch_snapshot", fake_fetch)
+    snap, path = ls.download_snapshot(terms, tmp_path)
+    assert calls == [None, 0.0123]
+    assert snap.credit_spread == 0.0123
+    assert path.exists()
+    assert snap.credit_source == (
+        "FRED X (2026-12-09), carried over from the 2026-12-10 snapshot (FRED refused)"
+    )
+    # a second carry-over keeps the original source, not a chain
+    snap2, _ = ls.download_snapshot(terms, tmp_path)
+    assert snap2.credit_source.count("carried over") == 1
+
+    # without a saved snapshot the refusal is raised
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    with pytest.raises(urllib.error.HTTPError) as refused:
+        ls.download_snapshot(terms, empty)
+    refused.value.close()

@@ -5,8 +5,12 @@ Construction
 For each expiry ``T_i`` the forward is ``F_i = S e^{(r − y)T_i}`` (``y = q + b``, see
 :mod:`cbresearch.calibration.carry`). Each strike is read from its out-of-the-money
 option (puts below the forward, calls above), which are the liquid ones and, for
-American options, the ones with the smallest early-exercise premium. The implied
-volatility comes from the American tree (or Black–Scholes for European quotes).
+American options, the ones with the smallest early-exercise premium. When the
+out-of-the-money quote is missing, the in-the-money one stands in only near the
+forward (``|ln(K/F)| ≤ itm_band``, 5% by default): deep in the money, quotes are
+wide and stale and their implied volatility meaningless (a 2-month Amazon put 40%
+in the money, quoted 16 above its intrinsic value, read as a 107% volatility). The
+implied volatility comes from the American tree (or Black–Scholes for European quotes).
 
 Interpolation (in total variance ``w = σ²T`` against log-moneyness ``k = ln(K/F)``)
     * within an expiry: ``σ`` linear in ``k``, flat beyond the outermost strikes;
@@ -99,11 +103,14 @@ class VolSurface:
         american: bool = True,
         n_steps: int = 200,
         min_points: int = 3,
+        itm_band: float = 0.05,
     ) -> "VolSurface":
         """Build the surface from option mids.
 
         ``quotes`` maps each maturity (years) to ``(calls, puts)``, each a mapping
-        ``strike → mid``. Expiries with fewer than ``min_points`` usable strikes are
+        ``strike → mid``. Each strike is read from its out-of-the-money option; the
+        in-the-money one is used instead only within ``itm_band`` of the forward in
+        log-moneyness. Expiries with fewer than ``min_points`` usable strikes are
         dropped.
         """
         slices = []
@@ -112,9 +119,12 @@ class VolSurface:
             fwd = spot * math.exp((rate - equity_yield) * t)
             points: dict[float, float] = {}
             for strike in sorted(set(calls) | set(puts)):
-                use_put = strike < fwd and strike in puts
-                if not use_put and strike not in calls:
-                    use_put = True
+                otm_put = strike < fwd
+                use_put = otm_put
+                if strike not in (puts if otm_put else calls):
+                    if abs(math.log(strike / fwd)) > itm_band:
+                        continue  # deep in the money: no reliable quote
+                    use_put = not otm_put
                 kind: OptionKind = "put" if use_put else "call"
                 book = puts if use_put else calls
                 try:

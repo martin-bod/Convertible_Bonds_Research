@@ -6,6 +6,7 @@ the model of :mod:`cbresearch.gui.service`, and compares with a market price
 through the implied volatility and implied credit spread.
 """
 
+import urllib.error
 from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
@@ -167,13 +168,33 @@ def saved_snapshots(bond_id: str, folder: Path = MARKET_DATA) -> list[Path]:
 
 
 def download_snapshot(terms: TermSheet, folder: Path = MARKET_DATA) -> tuple[MarketSnapshot, Path]:
-    """Download today's market data for ``terms`` (Yahoo, FRED, ECB) and save it."""
-    snap = fetch_snapshot(
-        terms.ticker,
-        terms.maturity_date,
-        rating=terms.raw.get("credit_rating"),
-        currency=terms.currency,
-    )
+    """Download today's market data for ``terms`` (Yahoo, FRED, ECB) and save it.
+
+    FRED refuses some automated requests (HTTP 403): the credit spread of the latest
+    saved snapshot is then carried over, and ``credit_source`` says so. Without a
+    saved snapshot the error is raised.
+    """
+    rating = terms.raw.get("credit_rating")
+    try:
+        snap = fetch_snapshot(
+            terms.ticker, terms.maturity_date, rating=rating, currency=terms.currency
+        )
+    except urllib.error.HTTPError as exc:
+        previous = saved_snapshots(terms.id, folder)
+        if "fred.stlouisfed.org" not in str(exc.url) or not previous:
+            raise
+        exc.close()
+        old = MarketSnapshot.load(previous[0])
+        snap = fetch_snapshot(
+            terms.ticker,
+            terms.maturity_date,
+            rating=rating,
+            credit_spread=old.credit_spread,
+            currency=terms.currency,
+        )
+        base = old.credit_source.split(", carried")[0]  # no chain of carry-overs
+        source = f"{base}, carried over from the {old.as_of} snapshot (FRED refused)"
+        snap = replace(snap, credit_source=source)
     return snap, snap.save(snapshot_path(terms.id, snap.as_of, folder))
 
 

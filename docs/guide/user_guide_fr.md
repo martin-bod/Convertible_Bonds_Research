@@ -50,7 +50,10 @@ Installation des dépendances optionnelles : `pip install -e ".[gui,market]"`.
      l'indenture fait du call un événement make-whole (Strategy 2030B).
 3. **Données de marché** (colonne 2) :
    - choisis un **snapshot** enregistré, ou clique sur **Download today** pour télécharger
-     les données Yahoo + FRED, qui sont enregistrées dans `data/market/` ;
+     les données Yahoo + FRED, qui sont enregistrées dans `data/market/`. Si FRED refuse
+     la requête, le spread de crédit du dernier snapshot est repris, et sa source le
+     signale. Pour rafraîchir toutes les obligations d'un coup :
+     `python scripts/refresh_snapshots.py` ;
    - choisis la **volatilité** : surface calibrée au prix de conversion et à l'horizon de
      l'obligation (recommandé, par défaut), implicite au prix de conversion ou ATM sur
      l'échéance la plus longue, ou historique 1 an ; ou **vol locale (Dupire)** : toute la

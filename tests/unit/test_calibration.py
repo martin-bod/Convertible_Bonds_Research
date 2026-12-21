@@ -104,6 +104,26 @@ def test_surface_reproduces_the_skew_of_american_quotes() -> None:
     assert surf.calendar_violations() == []
 
 
+def test_deep_in_the_money_quotes_do_not_stand_in_for_missing_otm_ones() -> None:
+    """As Amazon at 2 months: no call quote far above the forward, and the put there
+    quoted well above its value. That strike is skipped, not read from the put; near
+    the forward the in-the-money option still stands in for a missing quote."""
+    t = 0.5
+    calls, puts = _book(t, "call"), _book(t, "put")
+    fwd = S * math.exp((R - Y) * t)
+    deep, near = 140.0, 100.0
+    assert math.log(deep / fwd) > 0.05
+    assert 0.0 < math.log(fwd / near) < 0.05
+    del calls[deep]
+    puts[deep] += 15.0  # stale, wide quote
+    del puts[near]  # out-of-the-money put missing near the forward: the call stands in
+    surf = VolSurface.from_quotes({t: (calls, puts)}, S, R, Y, n_steps=100)
+    vols = dict(zip(surf.slices[0].strikes.tolist(), surf.slices[0].vols.tolist(), strict=True))
+    assert deep not in vols
+    assert vols[near] == pytest.approx(_skew(near), abs=2e-3)
+    assert max(vols.values()) < 0.40
+
+
 def test_surface_interpolation_and_extrapolation() -> None:
     k = np.array([80.0, 100.0, 120.0])
     a = VolSlice(0.5, 100.0, k, np.array([0.30, 0.25, 0.22]))
