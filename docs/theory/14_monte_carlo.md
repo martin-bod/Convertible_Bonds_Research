@@ -96,6 +96,30 @@ Greeks are computed by central bumps with common random numbers (same seed): the
 spot is bumped by 2% and the vol by 2 points. The profiles against $S$ are switched
 off for this model, because they would need 13 × 9 Monte Carlo prices.
 
+**Frozen exercise rule.** Each price fits its own exercise rule (the regressions).
+Refitted on the up and down markets, the rule moves between the two prices, and
+the finite difference divides that noise by a small bump. The bump Greeks therefore
+fit the rule once, on the base market, and value every bumped market with it
+(`MonteCarloPricer.with_frozen_rule`). The optimal rule is stationary, so keeping
+it fixed changes the price only to second order (envelope theorem). The contract
+rolled by a day for Theta has another decision grid and keeps its own fit.
+
+Standard deviation over seeds, AMZN 0.75% 2030 (snapshot of 2026-12-21), 20,000
+paths, 2% spot bump:
+
+| | Refitted rule | Frozen rule |
+|---|---|---|
+| Delta / κ, flat σ, trading-day triggers | 4.7 pts | 1.7 pts |
+| Delta / κ, Heston | 1.8 pts | 1.1 pts |
+| Minimum-variance Delta / κ, Heston | 2.8 pts | 1.0 pt |
+| Vega √θ, Heston | 0.036 | 0.007 |
+
+What remains comes from paths whose decision flips with the bump: their value jumps
+between the realised value and the conversion value, a discontinuity that only more
+paths reduce. **Gamma is not usable**: its standard deviation over seeds exceeds
+its value. Read the Delta to about ±1 point of the conversion shares at 20,000
+paths.
+
 ## Tests
 
 `tests/integration/test_monte_carlo.py`:

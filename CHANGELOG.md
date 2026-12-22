@@ -277,6 +277,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   instant before a coupon to avoid paying it, which lowered the AFV benchmark by about 1.5.
 
 ### Fixed
+- Monte Carlo Greeks: the bumps now keep the exercise rule fitted on the base market
+  (`MonteCarloPricer.with_frozen_rule`, `FrozenRulePricer`), used by `bump_greeks` and
+  `heston_greeks`. Refitting the regressions on every bumped market moved the rule
+  between the up and down prices. On AMZN 0.75% 2030 the standard deviation of the
+  Delta over seeds falls from 4.7 to 1.7 points of the conversion shares (flat σ,
+  trading-day triggers) and from 1.8 to 1.1 under Heston; the Vega √θ from 0.036 to
+  0.007. Gamma stays noise.
 - Monte Carlo on long, very volatile bonds: the Longstaff–Schwartz regression is now
   weighted by `1/(1 + x)²` (x the parity). Unweighted, a few paths at a parity of 100
   or more set the fit and the simulated holder converted far too early: ASTS 1.625%

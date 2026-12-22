@@ -234,8 +234,13 @@ is 0.0031, so the Monte Carlo has no bias; read them to their order of magnitude
 ## Limits
 
 - Monte Carlo only, so prices carry a standard error (about 0.1–0.2 per 100 at
-  40,000 paths), and the Greeks are bumped Monte Carlo (the $\rho$ and $\xi$
-  sensitivities need many paths).
+  40,000 paths), and the Greeks are bumped Monte Carlo with a frozen exercise rule
+  (note 14). On a bond with exercise decisions (AMZN), the Delta is good to about
+  ±1 point of the conversion shares at 20,000 paths, Gamma is noise, and the
+  $\sqrt{v_0}$ Vega, $\rho$ and $\xi$ sensitivities are small: read their order of
+  magnitude only. With fast mean reversion (AMZN: $\kappa = 8$) $v_0$ is forgotten
+  within weeks, so the short Vega of a three-year bond is near zero and its sign is
+  noise.
 - The Hedging tab still simulates a constant volatility: the minimum-variance Delta
   is shown but not yet tested in a hedge simulation.
 - The pure Heston fit ignores default; use the Heston + default fit to price with

@@ -170,11 +170,26 @@ def _sensitivities(
     return vega * VOL_POINT, *_rhos(price_fn, bond, market, h, v0)
 
 
+def _frozen(pricer: _Prices, bond: ConvertibleBond, market: MarketData) -> _Prices:
+    """Return the pricer with its exercise rule fitted once on ``market``, if it has one.
+
+    The Monte Carlo pricer re-estimates its exercise rule on every bumped market;
+    freezing it removes that noise from the finite differences.
+    """
+    freeze = getattr(pricer, "with_frozen_rule", None)
+    return pricer if freeze is None else freeze(bond, market)
+
+
 def bump_greeks(
     pricer: _Prices, bond: ConvertibleBond, market: MarketData, sizes: BumpSizes | None = None
 ) -> Greeks:
-    """Central finite-difference Greeks of any pricer."""
+    """Central finite-difference Greeks of any pricer.
+
+    A Monte Carlo pricer keeps the exercise rule fitted on ``market`` for every
+    bump (:meth:`~cbresearch.pricing.monte_carlo.MonteCarloPricer.with_frozen_rule`).
+    """
     h = sizes or BumpSizes()
+    pricer = _frozen(pricer, bond, market)
 
     def price_fn(b: ConvertibleBond, m: MarketData) -> float:
         return float(pricer.price(b, m).price)
@@ -200,7 +215,8 @@ def heston_greeks(
     """Central bump Greeks under Heston, with :class:`HestonGreeks` attached.
 
     The pricer must use ``market.heston`` (the Monte Carlo pricer); with a fixed
-    seed every bump reuses the same draws. The parallel Vega is
+    seed every bump reuses the same draws, and the exercise rule fitted on
+    ``market`` is kept for every bump. The parallel Vega is
     ``vega_v0 + vega_theta`` (one fewer pair of prices than a separate bump). Each
     bump is capped at half the distance to the edge of its parameter's range.
     Costs 15 prices against 9 for :func:`bump_greeks`.
@@ -209,6 +225,7 @@ def heston_greeks(
     if hes is None:
         raise ValidationError("heston_greeks needs MarketData.heston")
     h = sizes or BumpSizes()
+    pricer = _frozen(pricer, bond, market)
 
     def price_fn(b: ConvertibleBond, m: MarketData) -> float:
         return float(pricer.price(b, m).price)

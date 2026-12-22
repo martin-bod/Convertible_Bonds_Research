@@ -134,3 +134,18 @@ def test_library_bond_with_trading_day_clauses() -> None:
     pde = HazardPDEPricer(400, 400, model=model).price(bond, market).price
     # harder soft call (20 of 30 days) only adds value for the holder
     assert counted.price > pde - 4.0 * float(counted.diagnostics["stderr"]) - BIAS
+
+
+def test_frozen_exercise_rule() -> None:
+    """Same price at the base market; the rolled bond (Theta) gets its own fit."""
+    mc = MonteCarloPricer(n_paths=2_000, soft_call_days=None, coco_days=None)
+    bond, market = ex.CALLABLE, ex.MARKET
+    frozen = mc.with_frozen_rule(bond, market)
+    base = frozen.price(bond, market)
+    assert base.price == mc.price(bond, market).price
+    assert base.diagnostics["frozen_rule"] is True
+    bumped = market.bumped(spot=1.0)
+    assert frozen.price(bond, bumped).price != mc.price(bond, bumped).price
+    rolled = bond.rolled(1.0 / 365.0)
+    assert frozen.price(rolled, market).price == mc.price(rolled, market).price
+    assert frozen.name == mc.name
