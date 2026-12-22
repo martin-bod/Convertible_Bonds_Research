@@ -160,7 +160,7 @@ user fills in.
 | **R, recovery** | Fraction recovered on default | From the term sheet's seniority: senior secured 60%, **senior unsecured 40%**, subordinated 20% | ISDA CDS conventions (40% / 20%); recovery studies by seniority; for a distressed issuer, the prices of its bonds near default |
 | **Recovery basis** | R applied to the face value (`face`) or to the bond component (`bond_component`, AFV eqs. 4.13–4.14) | `face` | `face` is the CDS and bankruptcy-law convention (claim = face + accrued) |
 | **η, share jump on default** | 1 = the share falls to zero; 0 = no jump (AFV "partial default") | **1** | In practice the share is worth almost nothing after default, so η ≈ 0.9–1. Finer: long-dated deep out-of-the-money puts price the jump to zero; fit η together with σ on the skew. |
-| **α, hazard exponent** | p(S) = p0 · (S / S_ref)^α, S_ref = conversion price. α < 0: credit risk rises as the share falls. | **0** (constant hazard) | Historical: regress log(spread) on log(S); the slope is α. Needs an **issuer-specific** spread history (CDS, bonds on TRACE); a rating index will not do. Implied: fit to the option skew together with σ (*Fit default to smile + spread*, note 17; poorly identified, an order of magnitude). Typical values in the literature (Andersen–Buffum 2003): −1 to −2. |
+| **α, hazard exponent** | p(S) = p0 · (S / S_ref)^α, S_ref = conversion price. α < 0: credit risk rises as the share falls, so the Delta rises too (*Credit Delta (α model)*). | **0** (constant hazard), or the term sheet's desk value `credit_model.alpha` | Desk value in the term sheet (fixed by the joint fit), or implied: *Fit default to smile + spread* fits it to the option skew together with σ, pulled towards −1 with weight 0.2, because the smile alone leaves α in a flat valley (notes 17 and 19). Typical values: −2 to −0.5. |
 
 **When they matter.** For a high-grade issuer such as Amazon (AA), default is remote: η, R
 and α barely move the price, and TF and the hedge model agree closely. For a high-yield
@@ -185,7 +185,7 @@ recovery. The observable credit input remains the spread.
 
 Every time the bond changes in CB Pricer Arb:
 - model TF PDE 800 × 500;
-- hedge model: η = 1, R from the seniority (`rank` in the term sheet), α = 0, basis `face`;
+- hedge model: η = 1, R from the seniority (`rank` in the term sheet), α = the term sheet's desk value `credit_model.alpha` (0 without one), basis `face`;
 - borrow cost 0, market price empty, note empty;
 - most recent snapshot, which fills S, σ, r, q and r_c, and b when it has puts.
 
@@ -247,7 +247,23 @@ error against a flat vol, and the spread the options imply on their own. Why: in
 hedge model part of the implied vol is the default jump, so pricing it with the
 surface's vol and the spread counts the default risk twice. The fitted σ is lower
 (AMZN 33.6% against 35.3%, ASTS 88.2% against 95.6% on 2026-12-21), and so is the
-price (ASTS: 91.28 against 96.57). Theory note 17.
+price (ASTS: 91.28 against 96.57). Theory note 17. α comes from the term sheet's
+desk value when there is one; otherwise it is fitted with a prior at −1 (weight 0.2),
+and the panel also shows the free fit for comparison, with the line *α source*.
+
+**Credit Delta (α model)** (column 2, after *Price*) splits the Delta of the priced
+bond with the hedge model of the form (η, R, α, p0 from the spread), whatever the
+pricing model. It adds a section at the top of the results:
+- the Deltas of TF, of the hedge model with α = 0 and with α, in shares per bond and
+  as a fraction of the conversion shares;
+- the part due to α (the short put sliding down with the share) and ∂Δ/∂α;
+- the default intensity at the spot;
+- the jump-to-default hedge h_J, the minimum-variance hedge h_MV (shares only), and
+  h_J − Δ, the jump left to hedge with a CDS or a put.
+
+Out of the money the α part dominates. MSTR on 2026-12-11 (spot 60, conversion price
+433, α = −0.43): Delta 32.7% of the conversion shares against 5.5% for TF, with
+∂Δ/∂α = 50% per −0.5 of α. Theory note 19.
 
 With the **Heston** volatility choice, the same button fits Heston and a constant
 default intensity together on every expiry. It then puts *Monte Carlo*, η = 1, α = 0,

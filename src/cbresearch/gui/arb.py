@@ -30,6 +30,7 @@ from cbresearch.gui.library_service import (
     bond_choices,
     calibrate,
     compare,
+    credit_delta_rows,
     curve_market,
     discrete_dividends,
     download_snapshot,
@@ -148,7 +149,7 @@ class ArbApp(PricerApp):
         data = ttk.LabelFrame(top, text="Parameter sets and market data", padding=8)
         data.grid(row=0, column=1, sticky="nsew", padx=6)
         data.columnconfigure(1, weight=1)
-        data.rowconfigure(11, weight=1)
+        data.rowconfigure(12, weight=1)
         self.set_box = self._combo(data, 0, "param_set", "Parameter set", [NO_SET])
         buttons = ttk.Frame(data)
         buttons.grid(row=1, column=0, columnspan=3, sticky="ew", pady=(2, 0))
@@ -190,7 +191,14 @@ class ArbApp(PricerApp):
             data, text="Fit default to smile + spread", command=self._on_joint
         )
         self.joint_btn.grid(row=10, column=0, columnspan=3, sticky="ew", pady=(2, 0))
-        self.snap_tree = self._info_tree(data, 11, 5)
+        self.credit_btn = ttk.Button(
+            data,
+            text="Credit Delta (α model)",
+            command=self._on_credit_delta,
+            state="disabled",
+        )
+        self.credit_btn.grid(row=11, column=0, columnspan=3, sticky="ew", pady=(2, 0))
+        self.snap_tree = self._info_tree(data, 12, 5)
 
         market = ttk.LabelFrame(top, text="Market (snapshot or by hand)", padding=8)
         market.grid(row=0, column=2, sticky="nsew", padx=6)
@@ -501,6 +509,8 @@ class ArbApp(PricerApp):
         super()._set_busy(busy, message)
         self.download_btn.configure(state="disabled" if busy else "normal")
         self.joint_btn.configure(state="disabled" if busy else "normal")
+        priced = not busy and self.valuation is not None
+        self.credit_btn.configure(state="normal" if priced else "disabled")
         for b in self.set_buttons:
             b.configure(state="disabled" if busy else "normal")
 
@@ -537,6 +547,22 @@ class ArbApp(PricerApp):
             return
         self._set_busy(True, "Fitting the hedge model to the option smile and the spread…")
         self._run("joint", lambda: joint_calibration(snap, terms, recovery, spread))
+
+    def _on_credit_delta(self) -> None:
+        """Split the Delta of the priced bond into its credit part (theory note 19)."""
+        if self.busy or self.valuation is None:
+            return
+        v = self.valuation
+        self._set_busy(True, "Splitting the Delta: TF, α = 0, α and the jump-aware hedges…")
+        self._run("credit", lambda: credit_delta_rows(v.bond, v.market, v.spec))
+
+    def _show_credit_delta(self, rows: list[tuple[str, str]]) -> None:
+        """Put the credit Delta section at the top of the results."""
+        parent = self.results.insert(
+            "", 0, text="Credit Delta (α model)", open=True, tags=("section",)
+        )
+        for label, val in rows:
+            self.results.insert(parent, "end", text=label, values=(val,))
 
     def _apply_heston_default(self, fit: HestonCalibration) -> None:
         """Put Monte Carlo with the fitted Heston and default in the form."""
@@ -585,6 +611,10 @@ class ArbApp(PricerApp):
                 self._set_busy(
                     False, "Hedge model fitted to the smile and the spread. Press Price."
                 )
+            return
+        if kind == "credit":
+            self._show_credit_delta(payload)
+            self._set_busy(False, "Delta split with the hedge model of the form (note 19).")
             return
         if kind == "snapshot":
             snap, path = payload

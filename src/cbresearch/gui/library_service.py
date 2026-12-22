@@ -12,6 +12,8 @@ from datetime import date
 from pathlib import Path
 from typing import Literal
 
+import numpy as np
+
 from cbresearch.calibration import ImpliedCarry, VolSurface, convertible_horizon, solve_bracket
 from cbresearch.calibration.heston import HestonCalibration, calibrate_heston
 from cbresearch.calibration.joint import (
@@ -23,6 +25,7 @@ from cbresearch.calibration.joint import (
 from cbresearch.calibration.local_vol import dupire_local_vol
 from cbresearch.core.exceptions import ValidationError
 from cbresearch.gui.service import MarketInputs, ModelSpec, price
+from cbresearch.hedging import DefaultScenario, JumpAwareHedge, ValueSurface
 from cbresearch.instruments import ConvertibleBond
 from cbresearch.instruments.library import (
     LIBRARY,
@@ -37,6 +40,8 @@ from cbresearch.market.curves import TermStructure
 from cbresearch.market.dividends import DividendSchedule
 from cbresearch.market.heston import HestonParameters
 from cbresearch.market.yahoo import MarketSnapshot, VolChoice, fetch_snapshot, snapshot_path
+from cbresearch.pricing.credit import HazardPDEPricer, RecoveryBasis
+from cbresearch.risk import credit_delta
 
 MARKET_DATA = LIBRARY.parent / "data" / "market"
 """Folder of saved market snapshots (``<project>/data/market``)."""
@@ -108,6 +113,13 @@ def term_rows(terms: TermSheet) -> list[tuple[str, str]]:
     rows.append(("Dividend protection", terms.dividend_protection))
     if raw.get("credit_rating"):
         rows.append(("Rating bucket", raw["credit_rating"]))
+    desk = terms.desk_alpha
+    rows.append(
+        (
+            "Hazard exponent α",
+            "fitted to the smile" if desk is None else f"{desk:+.2f} (desk value)",
+        )
+    )
     return rows
 
 
@@ -668,6 +680,43 @@ class Comparison:
         return rows
 
 
+def credit_delta_rows(
+    bond: ConvertibleBond, market: MarketData, spec: ModelSpec
+) -> list[tuple[str, str]]:
+    """Credit part of the Delta and the jump-aware hedges, for display.
+
+    Uses the hedge model of the form (η, recovery, α, ``p0`` from the spread) on the
+    form's PDE grid, whatever the pricing model: the TF, ``α = 0`` and ``α`` Deltas
+    (:func:`~cbresearch.risk.credit_delta`), then the jump-to-default hedge ``h_J``
+    and the minimum-variance hedge ``h_MV`` (:class:`~cbresearch.hedging.JumpAwareHedge`;
+    face recovery and ``η > 0`` only). See theory note 19.
+    """
+    model = spec.hazard_model()
+    split = credit_delta(bond, market, model, n_space=spec.n_space, n_time=spec.n_time)
+    rows = split.rows()
+    if model.eta <= 0.0 or (model.basis is not RecoveryBasis.FACE and model.recovery > 0.0):
+        rows.append(("Jump-aware hedges", "need η > 0 and a face recovery"))
+        return rows
+    pricer = HazardPDEPricer(spec.n_space, spec.n_time, model=model)
+    surface = ValueSurface.from_pde(bond, market, pricer)
+    scenario = DefaultScenario.from_model(model, bond, market)
+    spot = np.array([market.spot])
+    mv = JumpAwareHedge(surface, scenario, market.volatility, bond.face)
+    h_mv = float(mv.at(0.0, spot).delta[0])
+    h_j = float(replace(mv, jump_only=True).at(0.0, spot).delta[0])
+
+    def show(d: float) -> str:
+        return f"{d:.4f} ({split.ratio(d):.1%})"
+
+    rows += [
+        ("Default intensity at the spot p(S)", f"{float(scenario.intensity(spot)[0]):.2%}"),
+        ("Jump-to-default hedge h_J", show(h_j)),
+        ("Minimum-variance hedge h_MV (shares only)", show(h_mv)),
+        ("Jump left to hedge apart, h_J − Δ", show(h_j - split.delta)),
+    ]
+    return rows
+
+
 def clean_price(bond: ConvertibleBond, market: MarketData, spec: ModelSpec) -> float:
     """Model clean price."""
     r = price(bond, market, spec)
@@ -717,6 +766,7 @@ __all__ = [
     "calibrate",
     "compare",
     "credit_curve_text",
+    "credit_delta_rows",
     "curve_market",
     "curve_text",
     "discrete_dividends",

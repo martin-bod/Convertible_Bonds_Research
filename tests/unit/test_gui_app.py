@@ -162,6 +162,23 @@ def test_arb_rate_curve_mode() -> None:
             assert spec.model is Model.HAZARD_PDE
             assert spec.eta == 1.0
             assert spec.alpha == pytest.approx(fit.anchored.params.alpha, abs=1e-4)
+        # the credit Delta needs a priced bond, then adds its section on top
+        assert str(arb.credit_btn["state"]) == "disabled"
+        arb.vars["vol_choice"].set(next(iter(VOL_CHOICES)))
+        arb.vars["model"].set(Model.HAZARD_PDE.value)
+        arb._on_model_change()
+        arb.vars["n_space"].set("200")
+        arb.vars["n_time"].set("100")
+        arb._on_price()
+        pump(arb)
+        assert arb.valuation is not None
+        assert str(arb.credit_btn["state"]) == "normal"
+        arb._on_credit_delta()
+        pump(arb)
+        top = arb.results.get_children()[0]
+        assert arb.results.item(top, "text") == "Credit Delta (α model)"
+        labels = {arb.results.item(c, "text") for c in arb.results.get_children(top)}
+        assert "Credit part from α (sliding put)" in labels
     finally:
         root.destroy()
         gc.collect()  # on the main thread, as in the fixture

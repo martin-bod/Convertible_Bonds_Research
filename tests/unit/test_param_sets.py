@@ -1,5 +1,6 @@
 """Parameter sets of library bonds: save, reload, overwrite, delete."""
 
+import dataclasses
 import json
 from pathlib import Path
 
@@ -87,6 +88,10 @@ def test_old_files_without_new_keys_still_load(tmp_path: Path) -> None:
 
 
 def test_default_model_uses_the_seniority() -> None:
-    spec = default_model(load_terms(BOND))
+    terms = load_terms(BOND)
+    spec = default_model(terms)
     assert spec.eta == 1.0
     assert spec.recovery == 0.40
+    assert spec.alpha == 0.0
+    desk = dataclasses.replace(terms, raw={**terms.raw, "credit_model": {"alpha": -1.4}})
+    assert default_model(desk).alpha == -1.4

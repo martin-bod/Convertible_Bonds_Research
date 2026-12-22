@@ -154,7 +154,7 @@ l'utilisateur renseigne lui-même.
 | **R, recouvrement** | Fraction récupérée au défaut | Selon la séniorité du term sheet : senior secured 60 %, **senior unsecured 40 %**, subordinated 20 % | Convention CDS ISDA (40 % / 20 %). Études de recouvrement par séniorité. Pour un émetteur en difficulté, prix des obligations proches du défaut. |
 | **Base de recouvrement** | R appliqué au nominal (`face`) ou à la composante obligataire (`bond_component`, AFV 4.13–4.14) | `face` | `face` est la convention des CDS et du droit des faillites (créance = nominal + coupons courus). `bond_component` est une variante d'AFV. |
 | **η, saut de l'action au défaut** | 1 = l'action tombe à zéro, 0 = l'action ne saute pas (défaut « partiel » d'AFV) | **1** | Observation : au défaut, l'action vaut presque zéro, donc η ≈ 0,9–1. Calibration fine : les puts longs très en dehors de la monnaie intègrent le saut vers zéro, et on calibre η avec σ sur le skew. |
-| **α, exposant de l'intensité** | p(S) = p0·(S/S_ref)^α, avec S_ref = prix de conversion. α < 0 : le risque de crédit monte quand l'action baisse. | **0** (intensité constante) | Historique : régression de log(spread) sur log(S), la pente donne α. Il faut un historique de spread **propre à l'émetteur** (CDS, obligations TRACE). L'indice FRED ne convient pas. Implicite : ajustement sur le skew des options, avec σ (*Fit default to smile + spread*, note 17 ; mal identifié, un ordre de grandeur). Ordre de grandeur dans la littérature (Andersen–Buffum 2003) : −1 à −2. |
+| **α, exposant de l'intensité** | p(S) = p0·(S/S_ref)^α, avec S_ref = prix de conversion. α < 0 : le risque de crédit monte quand l'action baisse, et le Delta monte aussi (*Credit Delta (α model)*). | **0** (intensité constante), ou la valeur desk du term sheet `credit_model.alpha` | Valeur desk dans le term sheet (gardée fixe par l'ajustement joint), ou implicite : *Fit default to smile + spread* l'ajuste sur le skew des options avec σ, tiré vers −1 avec un poids de 0,2, car le smile seul laisse α dans une vallée plate (notes 17 et 19). Valeurs usuelles : −2 à −0,5. |
 
 **Quand ces paramètres comptent.** Pour un émetteur bien noté comme Amazon (AA), le défaut
 est lointain : η, R et α changent peu le prix, et TF et hedge model donnent des prix proches.
@@ -179,7 +179,7 @@ qui change. Le paramètre crédit vraiment observable reste le spread.
 
 À chaque changement d'obligation dans CB Pricer Arb :
 - modèle TF PDE 800 × 500 ;
-- hedge model : η = 1, R selon la séniorité (`rank` du term sheet), α = 0, base `face` ;
+- hedge model : η = 1, R selon la séniorité (`rank` du term sheet), α = la valeur desk du term sheet `credit_model.alpha` (0 sans elle), base `face` ;
 - coût d'emprunt 0, prix de marché vide, note vide ;
 - snapshot le plus récent : il remplit spot, σ, r, q et r_c, et b s'il contient des puts.
 
@@ -243,7 +243,23 @@ plate, et le spread que les options impliquent à elles seules. Pourquoi : dans 
 model, une partie de la vol implicite est le saut de défaut ; pricer avec la vol de la
 surface et le spread compte donc le risque de défaut deux fois. Le σ ajusté est plus bas
 (AMZN 33,6 % contre 35,3 %, ASTS 88,2 % contre 95,6 % au 21/12/2026), et le prix aussi
-(ASTS : 91,28 contre 96,57). Note théorique 17.
+(ASTS : 91,28 contre 96,57). Note théorique 17. α vient de la valeur desk du term
+sheet s'il y en a une ; sinon il est ajusté avec un a priori à −1 (poids 0,2), et le
+panneau montre aussi l'ajustement libre pour comparaison, avec la ligne *α source*.
+
+**Credit Delta (α model)** (colonne 2, après *Price*) décompose le Delta de
+l'obligation pricée avec le hedge model du formulaire (η, R, α, p0 tiré du spread),
+quel que soit le modèle de pricing. Il ajoute une section en tête des résultats :
+- les Deltas de TF, du hedge model avec α = 0 et avec α, en actions par obligation et
+  en fraction des actions de conversion ;
+- la part due à α (le put vendu qui glisse avec l'action) et ∂Δ/∂α ;
+- l'intensité de défaut au spot ;
+- le hedge du saut au défaut h_J, le hedge à variance minimale h_MV (actions seules),
+  et h_J − Δ, le saut qui reste à couvrir par un CDS ou un put.
+
+Hors de la monnaie, la part α domine. MSTR au 11/12/2026 (spot 60, prix de conversion
+433, α = −0,43) : Delta de 32,7 % des actions de conversion contre 5,5 % pour TF, avec
+∂Δ/∂α = 50 % par −0,5 de α. Note théorique 19.
 
 Avec le choix de volatilité **Heston**, le même bouton ajuste ensemble Heston et une
 intensité de défaut constante sur toutes les échéances. Il met ensuite dans le

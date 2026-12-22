@@ -15,6 +15,7 @@ from cbresearch.gui.library_service import (
     bond_choices,
     clean_price,
     compare,
+    credit_delta_rows,
     curve_market,
     curve_text,
     input_gaps,
@@ -63,6 +64,28 @@ def test_choices_and_terms() -> None:
     assert rows["Ticker / currency"] == "AMZN / USD"
     mstr = term_rows(load_terms("MSTR_0_2030"))
     assert ("Put", "holder on 2028-03-01 at 100%") in mstr
+    assert rows["Hazard exponent α"] == "fitted to the smile"
+
+
+def test_credit_delta_rows() -> None:
+    from cbresearch.examples import AFV_BOND, AFV_MARKET_TF
+
+    market = dataclasses.replace(AFV_MARKET_TF, spot=50.0)
+    spec = ModelSpec(model=Model.TF_PDE, n_space=300, n_time=150, eta=1.0, recovery=0.4)
+    rows = dict(credit_delta_rows(AFV_BOND, market, dataclasses.replace(spec, alpha=-1.2)))
+    assert rows["Hazard exponent α"] == "-1.20"
+
+    def shares(label: str) -> float:
+        return float(rows[label].split()[0])
+
+    h_j = shares("Jump-to-default hedge h_J")
+    h_mv = shares("Minimum-variance hedge h_MV (shares only)")
+    delta = shares("Delta hedge model, α = -1.20")
+    assert delta < h_mv < h_j
+    assert shares("Jump left to hedge apart, h_J − Δ") == pytest.approx(h_j - delta, abs=2e-4)
+    # no jump of the share: the jump-aware hedges are not defined
+    calm = dict(credit_delta_rows(AFV_BOND, market, dataclasses.replace(spec, eta=0.0)))
+    assert calm["Jump-aware hedges"] == "need η > 0 and a face recovery"
 
 
 def test_market_from_snapshot(tmp_path: Path) -> None:

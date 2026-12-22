@@ -89,12 +89,14 @@ class ParamSet:
 
 
 def default_model(terms: TermSheet) -> ModelSpec:
-    """Return the starting model of a library bond: TF PDE, η = 1 and R by seniority.
+    """Return the starting model of a library bond: TF PDE, η = 1, R by seniority, desk α.
 
     η = 1 (the share jumps to zero on default) is the usual desk assumption and
-    R is the market-convention recovery of the notes' seniority.
+    R is the market-convention recovery of the notes' seniority. α is the term
+    sheet's desk value (``credit_model.alpha``), 0 without one.
     """
-    return ModelSpec(eta=1.0, recovery=terms.default_recovery)
+    alpha = terms.desk_alpha
+    return ModelSpec(eta=1.0, recovery=terms.default_recovery, alpha=alpha or 0.0)
 
 
 def _path(bond_id: str, folder: Path) -> Path:

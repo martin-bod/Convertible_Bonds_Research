@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- CB Pricer Arb: **Credit Delta (α model)** button (after *Price*). It shows the TF,
+  α = 0 and α Deltas, the α part, ∂Δ/∂α, the default intensity at the spot, h_J,
+  h_MV and the jump left to hedge apart (`library_service.credit_delta_rows`). The
+  term sheet's desk α fills the α field when a bond is selected (`default_model`),
+  and the term panel shows the α source.
+
 - Minimum-variance hedge under default. `hedging.JumpAwareHedge` gives
   `h_MV = (σ² V_S + p η² h_J) / (σ² + p η²)`, the weighted mean of the model Delta
   and the jump-to-default hedge `h_J = (V − V_D)/(η S)`, or `h_J` alone. Any such
