@@ -277,6 +277,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   instant before a coupon to avoid paying it, which lowered the AFV benchmark by about 1.5.
 
 ### Fixed
+- Monte Carlo on long, very volatile bonds: the Longstaff–Schwartz regression is now
+  weighted by `1/(1 + x)²` (x the parity). Unweighted, a few paths at a parity of 100
+  or more set the fit and the simulated holder converted far too early: ASTS 1.625%
+  2034 (7 years, σ = 96%) was 80.5 against 89.3 for the hedge-model PDE, 46.9 against
+  93.9 with conversion at any time. Weighted: 89.3 and 94.1 at 80,000 paths (about 3
+  low at 20,000). The other library bonds and the example contracts move by 0.05 at
+  most.
 - Bump Greeks at a zero credit spread. When the pricer refuses the bumped-down
   spread, as the hazard-rate models do (hedge-model PDE, Monte Carlo), the credit Rho
   is now a one-sided (forward) bump instead of an error.

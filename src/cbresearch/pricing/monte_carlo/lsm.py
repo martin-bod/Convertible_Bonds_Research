@@ -39,7 +39,12 @@ At each decision node the continuation value is regressed on the parity
 quantiles of ``x`` (a cubic alone misplaces the conversion and call boundaries by
 up to 2% of the price), plus the state of the path-dependent triggers when they
 are on (the soft-call day count ``c`` and the contingent conversion flag ``f``,
-with ``c, c·x, f, f·x``). The rights are then applied as in
+with ``c, c·x, f, f·x``). The least squares are weighted by ``1/(1 + x)²``: the
+realised values scale with ``F + κS``, and on a long, very volatile bond a few
+paths at a parity of 100 or more would otherwise set the fit everywhere (ASTS
+1.625% 2034, 7 years, σ = 96%: the unweighted rule converted far too early, 80.5
+against 89.3 for the PDE; 89.3 once weighted, at 80,000 paths). The rights are
+then applied as in
 :func:`~cbresearch.pricing.policy.apply_exercise_policy`:
 
 1. issuer call where allowed and the continuation exceeds the payoff on call
@@ -126,9 +131,15 @@ class _Fit:
 
     @classmethod
     def estimate(cls, y: FloatArray, x: FloatArray, extra: list[FloatArray]) -> "_Fit":
-        """Least squares of ``y`` on the basis, knots at the quantiles of ``x``."""
+        """Least squares of ``y`` on the basis, knots at the quantiles of ``x``.
+
+        Weighted by ``1/(1 + x)²`` (module docstring): the residuals are scaled by
+        the level of the bond, ``F + κS``.
+        """
         knots = tuple(float(v) for v in np.quantile(x, _KNOTS))
-        beta, *_ = np.linalg.lstsq(cls.basis(x, extra, knots), y, rcond=None)
+        w = 1.0 + np.abs(x)
+        basis = cls.basis(x, extra, knots)
+        beta, *_ = np.linalg.lstsq(basis / w[:, None], y / w, rcond=None)
         return cls(knots, beta)
 
     def predict(self, x: FloatArray, extra: list[FloatArray]) -> FloatArray:

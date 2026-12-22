@@ -37,6 +37,19 @@ def test_european_matches_the_closed_form() -> None:
     _close(MC.price(ex.COUPON_EUROPEAN, M0), exact, bias=0.0)
 
 
+def test_very_volatile_american_bond_matches_the_hedge_model_pde() -> None:
+    """σ = 96% over 5 years: a few paths at a parity of 100 or more.
+
+    The unweighted regression let them set the fit and converted far too early
+    (89.8 against 96.9); the weighted one does not (ASTS 1.625% 2034, module docstring).
+    """
+    bond = ex.ZERO_COUPON_AMERICAN
+    market = replace(ex.MARKET, volatility=0.96, spot=40.0, dividend_yield=0.0)
+    pde = HazardPDEPricer().price(bond, market).price
+    mc = MonteCarloPricer(n_paths=20_000, soft_call_days=None, coco_days=None)
+    _close(mc.price(bond, market), pde, bias=1.0)
+
+
 @pytest.mark.parametrize("name", ["american_no_call", "callable", "callable_putable"])
 def test_american_features_match_the_tf_pde_without_credit(name: str) -> None:
     bond = ex.ALL_CONTRACTS[name]
