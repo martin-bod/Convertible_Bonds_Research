@@ -11,7 +11,8 @@ Over each step ``(t_{k−1}, t_k]``:
   borrow fee (``b·max(Δ, 0)·S·dt``) and the coupons paid in the step;
 * the bond is marked to the model surface (:class:`~cbresearch.hedging.surface.ValueSurface`)
   and, every ``rebalance_every`` steps, the short is reset to ``h·Δ(t_k, S_k)``,
-  paying ``share_cost_bps`` on the traded notional;
+  paying ``share_cost_bps`` on the traded notional (``Δ`` from ``hedge_surface``
+  when given: another model's hedge on the same marks);
 * **exercise**: when the surface value equals an exercise value (conversion, put or
   call, see :meth:`ValueSurface.exercise_terms`) the position is closed at that
   value and the short bought back (on conversion, the shares received cover it);
@@ -205,6 +206,7 @@ def delta_hedge(
     hedge_ratio: float = 1.0,
     default: DefaultScenario | None = None,
     remark: Remark | None = None,
+    hedge_surface: ValueSurface | None = None,
 ) -> HedgeResult:
     """Simulate a long bond, short ``hedge_ratio·Δ`` shares book along ``paths``.
 
@@ -213,7 +215,10 @@ def delta_hedge(
     (normally the market the surface was priced in). ``default`` gives the recovery
     and jump of the paths that default; it must be the scenario the paths were
     simulated with. ``remark`` switches the marks to another surface at its date
-    (the step whose end is the first time at or after it).
+    (the step whose end is the first time at or after it). ``hedge_surface`` takes
+    the Delta from another model while the bond stays marked and exercised on
+    ``surface`` (default: ``surface``): with the true model as ``surface``, it
+    measures how well another model's Delta hedges.
     """
     require_int_at_least("rebalance_every", rebalance_every, 1)
     c = (costs or HedgeCosts()).share_cost_bps * 1e-4
@@ -225,6 +230,8 @@ def delta_hedge(
         raise ValidationError("surface and bond have different maturities")
     if remark is not None and abs(remark.surface.maturity - surface.maturity) > 1e-9:
         raise ValidationError("the re-marking surface has a different maturity")
+    if hedge_surface is not None and abs(hedge_surface.maturity - surface.maturity) > 1e-9:
+        raise ValidationError("the hedge surface has a different maturity")
     if np.any(paths.default_index >= 0) and default is None:
         raise ValidationError("paths with defaults need the default scenario")
 
@@ -240,8 +247,9 @@ def delta_hedge(
     model_price = float(v_prev[0])
     p0 = model_price if purchase_price is None else float(purchase_price)
 
+    hedger = hedge_surface if hedge_surface is not None else surface
     comp = {k: np.zeros(n_paths) for k in COMPONENTS}
-    held = hedge_ratio * d_prev
+    held = hedge_ratio * (d_prev if hedge_surface is None else hedger.at(0.0, S_all[:, 0]).delta)
     cost0 = c * np.abs(held) * S_all[:, 0]
     cash = -p0 + held * S_all[:, 0] - cost0
     comp["initial_edge"] += v_prev - p0
@@ -367,7 +375,8 @@ def delta_hedge(
 
         # rebalance
         if k % rebalance_every == 0 and k < n_times - 1:
-            target = np.where(open_, hedge_ratio * pt.delta, 0.0)
+            hedge_delta = pt.delta if hedge_surface is None else hedger.at(t1, s1).delta
+            target = np.where(open_, hedge_ratio * hedge_delta, 0.0)
             trade = target - held
             fee = np.where(open_, c * np.abs(trade) * s1, 0.0)
             cash = cash + np.where(open_, trade * s1, 0.0) - fee

@@ -6,6 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- Credit hedge study. `delta_hedge(..., hedge_surface=)` takes the Delta from
+  another model while the bond stays marked on the first. `hedging.compare_hedges`
+  hedges along paths of a world with p(S) = p0 (S/S_ref)^α, using several
+  hedgers' Deltas on common paths (`credit_hedgers`: TF, α = 0, the world's α,
+  other α). `scripts/credit_hedge_study.py` prints the tables. With world α = −1.5
+  at spot 40, the world's Delta cuts the P&L dispersion by 30 % (75 % without
+  default) against TF. An α wrong by 0.5 keeps part of the gain. The model Delta is
+  not the minimum-variance hedge once the default jump is counted. Theory note 10.
+
 - Credit part of the Delta. `cbresearch.risk.credit_delta` solves the TF PDE and the
   hedge-model PDE with α = 0 and with α on one grid, and returns `CreditDelta`: the
   three Deltas, the α part `Δ(α) − Δ(α = 0)` (the short put sliding down with the

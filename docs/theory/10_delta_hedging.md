@@ -138,9 +138,61 @@ $\sigma_{be} S/\sqrt{365}$.
   components still sum to the P&L, and with the realised vol following the shock the
   mean P&L equals the vega jump accrued at $r$.
 
+## Credit hedge: which Delta when the spread moves with the share
+
+`hedging.compare_hedges` (`scripts/credit_hedge_study.py`) sets a **world**: the
+hedge model with $p(S) = p_0 (S/S_{ref})^\alpha$, so the spread widens as the share
+falls. The bond is marked and exercised on the world's surface, and each hedger
+shorts the Delta of its own model (`delta_hedge(..., hedge_surface=)`). Paths,
+defaults and marks are common, so the gaps between hedgers are not Monte Carlo
+noise. The hedgers are TF, the hedge model with $\alpha = 0$ (same $p_0$), and the
+hedge model with several $\alpha$, including the world's (note 9, *Credit part of
+the Delta*).
+
+AFV bond, world $\alpha = -1.5$, η = 1, R = 40 %, one year hedged daily, 4,000
+paths. The table gives the P&L standard deviation per bond, over all paths and then
+over the paths without default:
+
+| Hedge | spot 40 | spot 70 | spot 100 |
+|---|---|---|---|
+| TF | 19.03 / 2.19 | 11.54 / 1.05 | 4.86 / 0.86 |
+| α = 0 | 19.23 / 2.32 | 11.69 / 1.12 | 4.38 / 0.47 |
+| α = −0.5 | 17.97 / 1.71 | 11.09 / 0.72 | 4.19 / 0.41 |
+| α = −1.0 | 15.99 / 0.78 | 10.35 / 0.35 | 3.98 / 0.43 |
+| **α = −1.5 (world)** | **13.61 / 0.52** | **9.52 / 0.63** | **3.75 / 0.52** |
+| α = −2.5 | 9.87 / 2.68 | 7.92 / 1.92 | 3.30 / 0.87 |
+
+The mean P&L is zero for every hedger (±0.08), as it should be when the world is
+the pricing model.
+
+- Out of the money, the world's Delta cuts the P&L dispersion by 30 % over all
+  paths and by 75 % without default, against TF or a constant hazard. These two
+  hedges hold almost no shares at spot 40 (0.035 and 0.022 against 0.48), while the
+  spread there moves the bond with the share. TF and $\alpha = 0$ are equally poor.
+  Near the money, $\alpha = 0$ already captures most of the gain over TF, because the
+  default jump η raises its Delta.
+- An $\alpha$ that is wrong by about 0.5 loses part of the gain, but stays well
+  ahead of TF. Without default, the neighbouring $\alpha$ of −1.0 sometimes does
+  slightly better (spot 70 and 100), which is daily-hedging noise and grid
+  effects. Too steep an $\alpha$ (−2.5) brings the diffusion error back to the TF
+  level or worse.
+- **The model Delta is not the minimum-variance hedge.** Over all paths, the
+  dispersion keeps falling with a steeper $\alpha$ than the world's: the extra
+  shares offset part of the default jump, which no Delta hedge removes (−38 per
+  bond on default at spot 40 with the world's Delta). With shares alone there are
+  two risks, the diffusion and the jump, for one hedge ratio $h$. The variance per
+  unit of time, $(V_S - h)^2\sigma^2 S^2 + p\,(V_D - V + h\eta S)^2$ with $V_D$
+  the bond value just after default, is smallest at
+
+  $$h_{MV} = \frac{\sigma^2 S^2\, V_S + p\,\eta S\,(V - V_D)}{\sigma^2 S^2 + p\,\eta^2 S^2},$$
+
+  between the model Delta $V_S$ and the jump-to-default hedge $(V - V_D)/(\eta S)$.
+  Removing both risks takes a second instrument, a CDS or a put.
+
 ## Limits
 
-* The hedge is a share-only delta hedge: no credit hedge (CDS) or vega hedge.
+* The hedge is a share-only delta hedge: no credit hedge (CDS) or vega hedge, and
+  no minimum-variance ratio between the diffusion and the default jump (see above).
 * Rates and spread stay constant along a path, so the credit P&L of a real book is
   absent; the implied volatility moves only through the single deterministic shock
   (no stochastic implied vol, no vega hedge).

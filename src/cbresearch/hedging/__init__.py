@@ -13,6 +13,13 @@ Typical use::
 See :mod:`cbresearch.hedging.simulator` for the accounting and the P&L attribution.
 """
 
+from cbresearch.hedging.credit_hedge import (
+    HedgeComparison,
+    HedgePricer,
+    HedgeRun,
+    compare_hedges,
+    credit_hedgers,
+)
 from cbresearch.hedging.paths import (
     DefaultScenario,
     SpotPaths,
@@ -44,14 +51,19 @@ __all__ = [
     "DefaultScenario",
     "ExerciseTerms",
     "ExitReason",
+    "HedgeComparison",
     "HedgeCosts",
+    "HedgePricer",
     "HedgeResult",
+    "HedgeRun",
     "HedgeSummary",
     "Remark",
     "SpotPaths",
     "SurfacePoint",
     "ValueSurface",
     "breakeven",
+    "compare_hedges",
+    "credit_hedgers",
     "delta_hedge",
     "hedge_times",
     "risk_neutral_drift",
