@@ -66,5 +66,28 @@ class HestonParameters:
         theta = max(math.sqrt(self.theta) + shift, 0.01) ** 2
         return HestonParameters(v0, self.kappa, theta, self.xi, self.rho)
 
+    def bumped(
+        self,
+        *,
+        sqrt_v0: float = 0.0,
+        sqrt_theta: float = 0.0,
+        xi: float = 0.0,
+        rho: float = 0.0,
+    ) -> "HestonParameters":
+        """Additive bumps of ``√v0``, ``√θ``, ``ξ`` and ``ρ`` (Heston Greeks).
+
+        Unlike :meth:`shifted` nothing is floored: a bump that leaves the valid
+        range raises :class:`~cbresearch.core.exceptions.ValidationError`.
+        """
+        vol0 = require_positive("sqrt(v0)", math.sqrt(self.v0) + sqrt_v0)
+        vol_lt = require_positive("sqrt(theta)", math.sqrt(self.theta) + sqrt_theta)
+        return HestonParameters(
+            vol0**2 if sqrt_v0 else self.v0,
+            self.kappa,
+            vol_lt**2 if sqrt_theta else self.theta,
+            self.xi + xi,
+            self.rho + rho,
+        )
+
 
 __all__ = ["HestonParameters"]

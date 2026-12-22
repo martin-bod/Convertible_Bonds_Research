@@ -73,7 +73,10 @@ Both share the same pricing back end, so a price in one is reproducible in the o
      note 16. Or **Heston**: the Heston stochastic volatility model calibrated to every
      expiry of the surface (about a second, once per snapshot; the fit shows in the
      snapshot details), used by the *Monte Carlo* model only (the others keep the flat
-     σ). Editing σ moves √v0 and √θ by the same amount. Theory note 18;
+     σ). Editing σ moves √v0 and √θ by the same amount. **Greeks** then add the
+     minimum-variance Delta (the hedge that accounts for the volatility moving with
+     the share), the Vega split into short (√v0) and long (√θ) volatility, and the
+     sensitivities to ρ and ξ (about 30 s at 20,000 paths). Theory note 18;
    - pick the **rates**: *Flat* (one rate, the zero rate at maturity: the previous
      behaviour, default) or *Curves* (the snapshot's Treasury or ECB curve, rolled to the
      valuation date and shifted so that its zero rate at maturity is the rate of

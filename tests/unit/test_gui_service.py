@@ -145,3 +145,23 @@ def test_spec_settings_only_list_relevant_fields() -> None:
     pde = dict(dataclasses.replace(ModelSpec(), model=Model.TF_PDE).settings())
     assert "Space nodes" in pde
     assert "Steps N" not in pde
+
+
+def test_monte_carlo_greeks_under_heston_add_the_heston_rows() -> None:
+    from cbresearch.market import HestonParameters
+
+    market = dataclasses.replace(ex.MARKET, heston=HestonParameters(0.09, 2.0, 0.06, 0.8, -0.6))
+    spec = ModelSpec(model=Model.MONTE_CARLO, **FAST)
+    g = greeks(ex.COUPON_EUROPEAN, market, spec)
+    assert g.heston is not None
+    assert is_finite_greeks(g)
+    names = [r[0] for r in greek_rows(g, ex.COUPON_EUROPEAN, market)]
+    assert names[-6:] == [
+        "Delta min. variance",
+        "Delta % min. variance",
+        "Vega short (√v0)",
+        "Vega long (√θ)",
+        "Correlation ρ",
+        "Vol of vol ξ",
+    ]
+    assert greeks(ex.COUPON_EUROPEAN, ex.MARKET, spec).heston is None

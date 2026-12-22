@@ -65,7 +65,8 @@ ENGINE = {
     Model.TF_TRINOMIAL: "Pelsser–Vorst tree (Δ, Γ, Θ) and central bumps",
     Model.TF_PDE: "PDE grid (Δ, Γ, Θ) and frozen-grid bumps",
     Model.HAZARD_PDE: "PDE grid (Δ, Γ, Θ) and frozen-grid bumps",
-    Model.MONTE_CARLO: "central bumps with common random numbers (slow: no profiles)",
+    Model.MONTE_CARLO: "central bumps with common random numbers (slow: no profiles; "
+    "under Heston also the Vega split, ρ, ξ and the minimum-variance Delta)",
 }
 
 

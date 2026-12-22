@@ -64,7 +64,11 @@ Installation des dépendances optionnelles : `pip install -e ".[gui,market]"`.
      Ou **Heston** : le modèle à volatilité stochastique de Heston calibré sur toutes les
      échéances de la surface (une seconde environ, une fois par snapshot ; l'ajustement
      s'affiche dans le détail du snapshot), utilisé par le seul modèle *Monte Carlo* (les
-     autres gardent le σ plat). Modifier σ déplace √v0 et √θ d'autant. Note théorique 18 ;
+     autres gardent le σ plat). Modifier σ déplace √v0 et √θ d'autant. Les **Greeks**
+     ajoutent alors le delta de variance minimale (la couverture qui tient compte de la
+     vol qui bouge avec l'action), le vega séparé en vol courte (√v0) et longue (√θ),
+     et les sensibilités à ρ et ξ (30 s environ à 20 000 trajectoires). Note
+     théorique 18 ;
    - choisis les **taux** : *Flat* (un seul taux, le taux zéro à l'échéance : le
      comportement d'avant, par défaut) ou *Curves* (la courbe Treasury ou BCE du
      snapshot, décalée à la date de valorisation et translatée pour que son taux zéro à

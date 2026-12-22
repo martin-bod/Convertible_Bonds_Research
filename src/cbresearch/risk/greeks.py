@@ -31,18 +31,52 @@ Engines
     spatial grid**, which removes the noise a re-built grid would add. (Theta by
     re-pricing a contract rolled by one day is avoided: the rolled contract gets a
     different time grid, whose discretisation noise exceeds a one-day Theta.)
+:func:`heston_greeks`
+    Bump-and-reprice under Heston (``MarketData.heston``), with the Vega split
+    into short (``√v0``) and long (``√θ``) volatility, the sensitivities to the
+    correlation ``ρ`` and the vol of vol ``ξ``, and the minimum-variance Delta
+    (:class:`HestonGreeks`).
 """
 
+import math
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Protocol
 
+from cbresearch.core.exceptions import ValidationError
 from cbresearch.instruments.convertible import ConvertibleBond
 from cbresearch.market.market_data import MarketData
 
 VOL_POINT = 0.01
 BASIS_POINT = 1e-4
 CALENDAR_DAY = 1.0 / 365.0
+
+
+@dataclass(frozen=True, slots=True)
+class HestonGreeks:
+    r"""Sensitivities to the Heston parameters (:func:`heston_greeks`).
+
+    ``vega_v0 + vega_theta`` is the parallel Vega of :class:`Greeks`.
+
+    ``delta_mv`` is the minimum-variance Delta (Bakshi, Cao and Chen 1997): the
+    share and the variance move together, ``E[dv | dS] = ρξ dS/S``, so the hedge
+    that minimises the variance of the hedged book over ``dt`` is
+
+    .. math:: Δ_{MV} = \frac{∂V}{∂S} + \frac{ρξ}{S}\frac{∂V}{∂v_0}.
+
+    With ``ρ < 0`` and a positive Vega it is below the model Delta.
+    """
+
+    vega_v0: float
+    """∂V/∂√v0 · 0.01: short-term volatility, per volatility point."""
+    vega_theta: float
+    """∂V/∂√θ · 0.01: long-run volatility, per volatility point."""
+    correlation: float
+    """∂V/∂ρ · 0.01: per +0.01 of correlation."""
+    vol_of_vol: float
+    """∂V/∂ξ · 0.01: per +0.01 of vol of vol."""
+    delta_mv: float
+    """Minimum-variance Delta, per unit of share price."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,6 +89,8 @@ class Greeks:
     theta: float
     rho: float
     credit_rho: float
+    heston: HestonGreeks | None = None
+    """Heston sensitivities (:func:`heston_greeks` only)."""
 
 
 class _Prices(Protocol):
@@ -68,13 +104,19 @@ class _HasPrice(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class BumpSizes:
-    """Bump sizes of :func:`bump_greeks` (absolute, except ``spot`` which is relative)."""
+    """Bump sizes of :func:`bump_greeks` (absolute, except ``spot`` which is relative).
+
+    ``correlation`` and ``vol_of_vol`` are the bumps of ``ρ`` and ``ξ`` in
+    :func:`heston_greeks`, where ``vol`` moves ``√v0`` and ``√θ``.
+    """
 
     spot: float = 0.01
     vol: float = 0.01
     rate: float = 1e-4
     credit: float = 1e-4
     days: int = 1
+    correlation: float = 0.05
+    vol_of_vol: float = 0.05
 
 
 type PriceFn = Callable[[ConvertibleBond, MarketData], float]
@@ -91,8 +133,33 @@ def _theta(
     return (price_fn(bond.rolled(dt), market) - v0) / days
 
 
+def _rhos(
+    price_fn: PriceFn, bond: ConvertibleBond, market: MarketData, h: BumpSizes, v0: float
+) -> tuple[float, float]:
+    """Return ``(rho, credit_rho)`` in reporting units.
+
+    The credit bump falls back to one-sided (forward) when the pricer refuses the
+    bumped-down spread: the hazard-rate models reject a negative spread.
+    """
+    rho = _central(
+        price_fn(bond, market.bumped(rate=h.rate)),
+        price_fn(bond, market.bumped(rate=-h.rate)),
+        h.rate,
+    )
+    up = price_fn(bond, market.bumped(credit_spread=h.credit))
+    try:
+        dn = price_fn(bond, market.bumped(credit_spread=-h.credit))
+    except ValidationError:
+        if market.credit_spread >= h.credit:
+            raise
+        credit = (up - v0) / h.credit
+    else:
+        credit = _central(up, dn, h.credit)
+    return rho * BASIS_POINT, credit * BASIS_POINT
+
+
 def _sensitivities(
-    price_fn: PriceFn, bond: ConvertibleBond, market: MarketData, h: BumpSizes
+    price_fn: PriceFn, bond: ConvertibleBond, market: MarketData, h: BumpSizes, v0: float
 ) -> tuple[float, float, float]:
     """Return ``(vega, rho, credit_rho)`` in reporting units."""
     vega = _central(
@@ -100,17 +167,7 @@ def _sensitivities(
         price_fn(bond, market.bumped(volatility=-h.vol)),
         h.vol,
     )
-    rho = _central(
-        price_fn(bond, market.bumped(rate=h.rate)),
-        price_fn(bond, market.bumped(rate=-h.rate)),
-        h.rate,
-    )
-    credit = _central(
-        price_fn(bond, market.bumped(credit_spread=h.credit)),
-        price_fn(bond, market.bumped(credit_spread=-h.credit)),
-        h.credit,
-    )
-    return vega * VOL_POINT, rho * BASIS_POINT, credit * BASIS_POINT
+    return vega * VOL_POINT, *_rhos(price_fn, bond, market, h, v0)
 
 
 def bump_greeks(
@@ -126,7 +183,7 @@ def bump_greeks(
     ds = h.spot * market.spot
     up = price_fn(bond, market.bumped(spot=ds))
     dn = price_fn(bond, market.bumped(spot=-ds))
-    vega, rho, credit = _sensitivities(price_fn, bond, market, h)
+    vega, rho, credit = _sensitivities(price_fn, bond, market, h, v0)
     return Greeks(
         delta=_central(up, dn, ds),
         gamma=(up - 2.0 * v0 + dn) / ds**2,
@@ -134,6 +191,62 @@ def bump_greeks(
         theta=_theta(price_fn, bond, market, v0, h.days),
         rho=rho,
         credit_rho=credit,
+    )
+
+
+def heston_greeks(
+    pricer: _Prices, bond: ConvertibleBond, market: MarketData, sizes: BumpSizes | None = None
+) -> Greeks:
+    """Central bump Greeks under Heston, with :class:`HestonGreeks` attached.
+
+    The pricer must use ``market.heston`` (the Monte Carlo pricer); with a fixed
+    seed every bump reuses the same draws. The parallel Vega is
+    ``vega_v0 + vega_theta`` (one fewer pair of prices than a separate bump). Each
+    bump is capped at half the distance to the edge of its parameter's range.
+    Costs 15 prices against 9 for :func:`bump_greeks`.
+    """
+    hes = market.heston
+    if hes is None:
+        raise ValidationError("heston_greeks needs MarketData.heston")
+    h = sizes or BumpSizes()
+
+    def price_fn(b: ConvertibleBond, m: MarketData) -> float:
+        return float(pricer.price(b, m).price)
+
+    def sens(field: str, size: float) -> float:
+        """Central difference in one Heston parameter, per 0.01 of it."""
+        up = replace(market, heston=hes.bumped(**{field: size}))
+        dn = replace(market, heston=hes.bumped(**{field: -size}))
+        return _central(price_fn(bond, up), price_fn(bond, dn), size) * VOL_POINT
+
+    vol0, vol_lt = math.sqrt(hes.v0), math.sqrt(hes.theta)
+    vega_v0 = sens("sqrt_v0", min(h.vol, 0.5 * vol0))
+    vega_theta = sens("sqrt_theta", min(h.vol, 0.5 * vol_lt))
+    correlation = sens("rho", min(h.correlation, 0.5 * (1.0 - abs(hes.rho))))
+    vol_of_vol = sens("xi", min(h.vol_of_vol, 0.5 * hes.xi))
+
+    v0 = price_fn(bond, market)
+    ds = h.spot * market.spot
+    up = price_fn(bond, market.bumped(spot=ds))
+    dn = price_fn(bond, market.bumped(spot=-ds))
+    delta = _central(up, dn, ds)
+    rho, credit = _rhos(price_fn, bond, market, h, v0)
+    dv_dvar = vega_v0 / VOL_POINT / (2.0 * vol0)  # ∂V/∂v0 = ∂V/∂√v0 / (2√v0)
+    detail = HestonGreeks(
+        vega_v0=vega_v0,
+        vega_theta=vega_theta,
+        correlation=correlation,
+        vol_of_vol=vol_of_vol,
+        delta_mv=delta + hes.rho * hes.xi / market.spot * dv_dvar,
+    )
+    return Greeks(
+        delta=delta,
+        gamma=(up - 2.0 * v0 + dn) / ds**2,
+        vega=vega_v0 + vega_theta,
+        theta=_theta(price_fn, bond, market, v0, h.days),
+        rho=rho,
+        credit_rho=credit,
+        heston=detail,
     )
 
 
@@ -190,7 +303,7 @@ def tree_greeks(
     v3 = (float(lvl2.value[mid - 1]), float(lvl2.value[mid]), float(lvl2.value[mid + 1]))
     delta, gamma = three_point_derivatives(s3, v3)
     theta_year = (v3[1] - float(root.value[0])) / (lvl2.time - root.time)
-    vega, rho, credit = _sensitivities(price_fn, bond, market, h)
+    vega, rho, credit = _sensitivities(price_fn, bond, market, h, v3[1])
     return Greeks(delta, gamma, vega, theta_year * CALENDAR_DAY, rho, credit)
 
 
@@ -225,7 +338,7 @@ def pde_greeks(
     vx = (v[j + 1] - v[j - 1]) / (x[j + 1] - x[j - 1])
     vxx = (v[j + 1] - 2.0 * v[j] + v[j - 1]) / grid.dx**2
     S = market.spot
-    vega, rho, credit = _sensitivities(price_fn, bond, market, h)
+    vega, rho, credit = _sensitivities(price_fn, bond, market, h, float(sol.price))
     return Greeks(
         delta=float(vx / S),
         gamma=float((vxx - vx) / S**2),
@@ -244,7 +357,9 @@ __all__ = [
     "VOL_POINT",
     "BumpSizes",
     "Greeks",
+    "HestonGreeks",
     "bump_greeks",
+    "heston_greeks",
     "pde_greeks",
     "three_point_derivatives",
     "tree_greeks",

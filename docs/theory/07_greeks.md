@@ -49,6 +49,11 @@ $$
 * Vega and the rhos by repricing on the **same spatial grid** (frozen grid), which
   removes the noise a rebuilt grid would add.
 
+**Heston** (`heston_greeks`, Monte Carlo under `MarketData.heston`): central bumps
+with common random numbers, as `bump_greeks`, plus the Heston sensitivities of
+note 18 (`Greeks.heston`): the Vega split into $\sqrt{v_0}$ and $\sqrt\theta$, the
+sensitivities to $\rho$ and $\xi$, and the minimum-variance Delta.
+
 ## Checks (`tests/integration/test_greeks.py`)
 
 * The bump engine reproduces the analytic Black–Scholes Greeks.

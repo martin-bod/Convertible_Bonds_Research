@@ -92,7 +92,8 @@ def compute() -> dict[str, float]:
         ),
     }.items():
         for k, v in dataclasses.asdict(greeks).items():
-            out[f"{gname}/{k}"] = float(v)
+            if v is not None:  # Greeks.heston is None outside Heston
+                out[f"{gname}/{k}"] = float(v)
     return out
 
 

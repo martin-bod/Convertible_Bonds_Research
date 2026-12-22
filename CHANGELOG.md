@@ -6,6 +6,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- Greeks under Heston. `cbresearch.risk.heston_greeks` bumps the Monte Carlo with
+  common random numbers and attaches `Greeks.heston` (`HestonGreeks`): the Vega split
+  into short (√v0) and long-run (√θ) volatility, whose sum is the parallel Vega; the
+  sensitivities to ρ and ξ; and the minimum-variance Delta `Δ + ρξ/S · ∂V/∂v0`.
+  `HestonParameters.bumped` moves one parameter at a time. The GUI uses it for
+  *Monte Carlo* under Heston and adds six rows to the Greek summary. Checked against
+  the closed form of a European zero-coupon convertible (bond + κ Heston calls). On
+  the five-year example the minimum-variance Delta is 6 points of the conversion
+  shares below the model Delta. The ρ and ξ sensitivities are noisy at 20,000 paths.
+  Theory note `docs/theory/18_heston.md`.
+
 - Heston and default calibrated together. `calibrate_heston(..., credit_spread=,
   recovery=, credit_weight=)` fits the five Heston parameters and a constant default
   intensity with a jump to zero. Calls are the Heston call at the rate `r + p`, still in
@@ -266,6 +277,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   instant before a coupon to avoid paying it, which lowered the AFV benchmark by about 1.5.
 
 ### Fixed
+- Bump Greeks at a zero credit spread. When the pricer refuses the bumped-down
+  spread, as the hazard-rate models do (hedge-model PDE, Monte Carlo), the credit Rho
+  is now a one-sided (forward) bump instead of an error.
 - Volatility surface: a strike whose out-of-the-money quote is missing is no longer read
   from the deep in-the-money option (only within 5% of the forward, `itm_band`). Stale
   deep in-the-money puts read as 48–107% volatilities on Amazon's two-month expiry,

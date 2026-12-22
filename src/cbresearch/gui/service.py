@@ -36,7 +36,14 @@ from cbresearch.pricing.tsiveriotis_fernandes import (
     TFTrinomialPricer,
 )
 from cbresearch.pricing.tsiveriotis_fernandes.tf_pde import ConstraintMethod
-from cbresearch.risk import BumpSizes, Greeks, bump_greeks, pde_greeks, tree_greeks
+from cbresearch.risk import (
+    BumpSizes,
+    Greeks,
+    bump_greeks,
+    heston_greeks,
+    pde_greeks,
+    tree_greeks,
+)
 
 # ------------------------------------------------------------------------ inputs
 
@@ -267,7 +274,10 @@ def greeks(bond: ConvertibleBond, market: MarketData, spec: ModelSpec) -> Greeks
         return pde_greeks(bond, market, _pde(spec))
     if m is Model.MONTE_CARLO:
         # common random numbers (fixed seed) keep the bumps smooth
-        return bump_greeks(_monte_carlo(spec), bond, market, BumpSizes(spot=0.02, vol=0.02))
+        sizes = BumpSizes(spot=0.02, vol=0.02)
+        if market.heston is not None:
+            return heston_greeks(_monte_carlo(spec), bond, market, sizes)
+        return bump_greeks(_monte_carlo(spec), bond, market, sizes)
     kind = "binomial" if m in (Model.CRR, Model.TF_BINOMIAL) else "trinomial"
     discounting = "tf" if m in TF_MODELS else spec.discounting.value
     return tree_greeks(
@@ -464,6 +474,17 @@ def greek_rows(g: Greeks, bond: ConvertibleBond, market: MarketData) -> list[tup
             pct = delta_percent(g.delta, bond)
             rows.append((DELTA_PERCENT_TITLE, f"{pct:.2%}", "of the conversion shares"))
     rows.append(("Gamma 1%", f"{g.gamma * market.spot * 0.01:.6f}", "change in Delta for +1% in S"))
+    if g.heston is not None:
+        h = g.heston
+        pct = delta_percent(h.delta_mv, bond)
+        rows += [
+            ("Delta min. variance", f"{h.delta_mv:.6f}", "Δ + ρξ/S · ∂V/∂v0 (Heston)"),
+            ("Delta % min. variance", f"{pct:.2%}", "of the conversion shares"),
+            ("Vega short (√v0)", f"{h.vega_v0:.6f}", "per vol point of √v0"),
+            ("Vega long (√θ)", f"{h.vega_theta:.6f}", "per vol point of √θ"),
+            ("Correlation ρ", f"{h.correlation:.6f}", "per +0.01 of ρ"),
+            ("Vol of vol ξ", f"{h.vol_of_vol:.6f}", "per +0.01 of ξ"),
+        ]
     return rows
 
 

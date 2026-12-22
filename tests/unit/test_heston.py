@@ -16,8 +16,10 @@ from cbresearch.calibration.heston import (
 from cbresearch.calibration.vanilla import european_price
 from cbresearch.calibration.vol_surface import VolSlice, VolSurface
 from cbresearch.core.exceptions import ValidationError
+from cbresearch.instruments.convertible import ConvertibleBond
 from cbresearch.market import HestonParameters, MarketData
 from cbresearch.pricing.monte_carlo import MonteCarloPricer
+from cbresearch.risk import BumpSizes, heston_greeks
 
 STRIKES = np.array([50.0, 70.0, 85.0, 100.0, 115.0, 130.0, 160.0, 200.0])
 TRUTH = HestonParameters(0.09, 2.0, 0.06, 0.8, -0.6)
@@ -33,6 +35,17 @@ def test_parameters() -> None:
     assert math.sqrt(up.theta) == pytest.approx(math.sqrt(0.06) + 0.05)
     assert (up.kappa, up.xi, up.rho) == (2.0, 0.8, -0.6)
     assert TRUTH.shifted(0.0) is TRUTH
+    b = TRUTH.bumped(sqrt_v0=0.01, sqrt_theta=-0.01, xi=0.1, rho=0.05)
+    assert math.sqrt(b.v0) == pytest.approx(0.31)
+    assert math.sqrt(b.theta) == pytest.approx(math.sqrt(0.06) - 0.01)
+    assert b.kappa == 2.0
+    assert b.xi == pytest.approx(0.9)
+    assert b.rho == pytest.approx(-0.55)
+    assert TRUTH.bumped() == TRUTH
+    with pytest.raises(ValidationError):
+        TRUTH.bumped(sqrt_v0=-0.3)
+    with pytest.raises(ValidationError):
+        TRUTH.bumped(rho=-0.4)
     with pytest.raises(ValidationError):
         HestonParameters(0.04, 1.0, 0.04, 0.5, -1.0)
     with pytest.raises(ValidationError):
@@ -138,6 +151,89 @@ def test_monte_carlo_under_heston_matches_the_closed_form() -> None:
     assert abs(res.price - exact) < 4.0 * float(res.diagnostics["stderr"]) + 0.05
     # a Vega bump moves the Heston volatility level
     assert market.bumped(volatility=0.01).heston == TRUTH.shifted(0.01)
+
+
+@dataclasses.dataclass(frozen=True)
+class _Price:
+    price: float
+
+
+@dataclasses.dataclass(frozen=True)
+class _ClosedFormPricer:
+    """A zero-coupon European convertible in closed form: ``F e^{−rT} + κ C_Heston``."""
+
+    def price(self, bond: ConvertibleBond | None, market: MarketData) -> _Price:
+        b = ex.ZERO_COUPON_EUROPEAN
+        assert market.heston is not None
+        k, T = b.conversion_ratio, b.maturity
+        call = heston_call_prices(
+            market.heston, market.spot, [b.face / k], T, market.rate, market.equity_yield
+        )[0]
+        risky = market.rate + market.credit_spread
+        return _Price(b.face * math.exp(-risky * T) + k * call)
+
+
+def _exact_sensitivities(market: MarketData) -> dict[str, float]:
+    """Fine central differences of the closed form, per 0.01 of each parameter."""
+    pricer, bond, h = _ClosedFormPricer(), ex.ZERO_COUPON_EUROPEAN, 1e-4
+    hes = market.heston
+    assert hes is not None
+    out = {}
+    for name in ("sqrt_v0", "sqrt_theta", "rho", "xi"):
+        hi = pricer.price(bond, dataclasses.replace(market, heston=hes.bumped(**{name: h})))
+        lo = pricer.price(bond, dataclasses.replace(market, heston=hes.bumped(**{name: -h})))
+        out[name] = (hi.price - lo.price) / (2.0 * h) * 0.01
+    ds = 1e-3 * market.spot
+    up = pricer.price(bond, market.bumped(spot=ds)).price
+    dn = pricer.price(bond, market.bumped(spot=-ds)).price
+    out["delta"] = (up - dn) / (2.0 * ds)
+    dv = out["sqrt_v0"] / 0.01 / (2.0 * math.sqrt(hes.v0))
+    out["delta_mv"] = out["delta"] + hes.rho * hes.xi / market.spot * dv
+    return out
+
+
+def test_heston_greeks_units_and_minimum_variance_delta() -> None:
+    market = dataclasses.replace(ex.MARKET_NO_CREDIT, heston=TRUTH)
+    small = BumpSizes(spot=1e-3, vol=1e-3, correlation=1e-3, vol_of_vol=1e-3)
+    g = heston_greeks(_ClosedFormPricer(), ex.ZERO_COUPON_EUROPEAN, market, small)
+    exact = _exact_sensitivities(market)
+    h = g.heston
+    assert h is not None
+    assert h.vega_v0 == pytest.approx(exact["sqrt_v0"], rel=1e-4)
+    assert h.vega_theta == pytest.approx(exact["sqrt_theta"], rel=1e-4)
+    assert h.correlation == pytest.approx(exact["rho"], rel=1e-3)
+    assert h.vol_of_vol == pytest.approx(exact["xi"], rel=1e-3)
+    assert g.delta == pytest.approx(exact["delta"], rel=1e-5)
+    assert h.delta_mv == pytest.approx(exact["delta_mv"], rel=1e-5)
+    assert g.vega == pytest.approx(h.vega_v0 + h.vega_theta)
+    # the parallel Vega matches a bump of √v0 and √θ together
+    up = _ClosedFormPricer().price(None, market.bumped(volatility=1e-3)).price
+    dn = _ClosedFormPricer().price(None, market.bumped(volatility=-1e-3)).price
+    assert g.vega == pytest.approx((up - dn) / 2e-3 * 0.01, rel=1e-3)
+    # ρ < 0 and a positive short Vega: the hedge holds fewer shares
+    assert h.delta_mv < g.delta
+    # zero spread: one-sided credit bump (the hazard models refuse a negative spread)
+    b, r = ex.ZERO_COUPON_EUROPEAN, market.rate
+    floor_rho = -b.maturity * b.face * math.exp(-r * b.maturity) * 1e-4
+    assert g.credit_rho == pytest.approx(floor_rho, rel=1e-3)
+    with pytest.raises(ValidationError, match="heston"):
+        heston_greeks(_ClosedFormPricer(), ex.ZERO_COUPON_EUROPEAN, ex.MARKET_NO_CREDIT)
+
+
+@pytest.mark.slow
+def test_monte_carlo_heston_greeks_match_the_closed_form() -> None:
+    market = dataclasses.replace(ex.MARKET_NO_CREDIT, heston=TRUTH)
+    mc = MonteCarloPricer(n_paths=20_000, soft_call_days=None, coco_days=None)
+    g = heston_greeks(mc, ex.ZERO_COUPON_EUROPEAN, market, BumpSizes(spot=0.02, vol=0.02))
+    exact = _exact_sensitivities(market)
+    h = g.heston
+    assert h is not None
+    assert g.delta == pytest.approx(exact["delta"], abs=0.02)
+    assert h.delta_mv == pytest.approx(exact["delta_mv"], abs=0.02)
+    assert h.vega_v0 == pytest.approx(exact["sqrt_v0"], rel=0.1)
+    assert h.vega_theta == pytest.approx(exact["sqrt_theta"], rel=0.1)
+    assert h.vol_of_vol == pytest.approx(exact["xi"], abs=0.01)
+    assert h.correlation == pytest.approx(exact["rho"], abs=0.01)
 
 
 def test_heston_mode_of_the_library_gui() -> None:
