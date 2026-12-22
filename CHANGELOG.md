@@ -6,6 +6,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- Credit part of the Delta. `cbresearch.risk.credit_delta` solves the TF PDE and the
+  hedge-model PDE with α = 0 and with α on one grid, and returns `CreditDelta`: the
+  three Deltas, the α part `Δ(α) − Δ(α = 0)` (the short put sliding down with the
+  share) and `∂Δ/∂α`. On the AFV bond at spot 40 with α = −1.2, the hedge is 0.36
+  share against 0.035 for TF. Theory note 9.
+
+- Prior on α and desk α. `calibrate_hazard_model(..., alpha_prior=, alpha_weight=)`
+  pulls α towards a prior (default −1, weight 0.2: a gap of 1 costs 0.2 vol point per
+  strike), because the smile alone leaves α in a flat valley. The term sheet field
+  `credit_model.alpha` (`TermSheet.desk_alpha`) fixes α. The library joint fit uses
+  the desk value, otherwise the prior, and adds the free fit for comparison
+  (`JointFit.free`, `JointFit.alpha_source`). Theory note 17.
+
 - Greeks under Heston. `cbresearch.risk.heston_greeks` bumps the Monte Carlo with
   common random numbers and attaches `Greeks.heston` (`HestonGreeks`): the Vega split
   into short (√v0) and long-run (√θ) volatility, whose sum is the parallel Vega; the

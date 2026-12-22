@@ -44,6 +44,20 @@ With ``credit_weight = w = 1`` a spread gap of 100 bp costs as much as a 1 vol p
 error on every one of the ``n`` strikes. ``w = 0`` reads the hazard from the options
 alone (the equity-implied credit); a large ``w`` pins ``p0`` to the spread and fits
 ``σ`` and ``α`` to the smile.
+
+Prior on α
+----------
+The smile alone pins ``α`` poorly: a lower ``α`` and a higher ``σ`` or ``p0`` give
+close smiles, so the objective has a flat valley along ``α``. An optional prior adds
+
+.. math:: n\,(0.01\,w_α)^2 \big(α - α_{prior}\big)^2 ,
+
+so that with ``alpha_weight = w_α = 1`` a gap of 1 in ``α`` costs as much as a 1 vol
+point error on every strike. The default :data:`ALPHA_WEIGHT` = 0.2 lets the smile
+move ``α`` away from the prior where it asks for it, and holds ``α`` near the prior
+along the flat valley. The default prior :data:`ALPHA_PRIOR` = −1 is the middle of the
+range found for equity–credit links (about −2 to −0.5). ``fix_alpha`` (a desk value,
+for instance) removes ``α`` from the fit altogether.
 """
 
 import math
@@ -63,6 +77,16 @@ from cbresearch.pricing.credit.default_model import HazardModel
 
 BOUNDS = ((0.01, 0.0, -5.0), (3.0, 2.0, 1.0))
 """Bounds of ``(σ, p0, α)``."""
+
+ALPHA_PRIOR = -1.0
+"""Default prior of ``α`` (middle of the usual −2 to −0.5 range)."""
+
+ALPHA_WEIGHT = 0.2
+"""Default weight of the prior: a gap of 1 in ``α`` costs 0.2 vol point per strike.
+
+On the library snapshots of 2026-12-11 it leaves ``α`` where the smile asks
+clearly for it (AMZN about −2.5, free −4.5) and close to the free fit elsewhere; a
+weight of 1 pulls every ``α`` to about −1."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -216,6 +240,11 @@ class JointCalibration:
     market_spread: float
     """Credit spread the hazard was anchored to."""
     credit_weight: float
+    alpha_prior: float | None
+    """Prior of ``α`` (``None``: no prior, or ``α`` fixed)."""
+    alpha_weight: float
+    alpha_fixed: bool
+    """``α`` was given, not fitted."""
     maturities: tuple[float, ...]
     """Expiries fitted."""
     strikes: tuple[FloatArray, ...]
@@ -251,6 +280,8 @@ def calibrate_hazard_model(
     credit_weight: float = 1.0,
     maturities: Sequence[float] | None = None,
     fix_alpha: float | None = None,
+    alpha_prior: float | None = None,
+    alpha_weight: float = ALPHA_WEIGHT,
     n_space: int = 200,
     n_time: int = 60,
 ) -> JointCalibration:
@@ -258,10 +289,15 @@ def calibrate_hazard_model(
 
     ``maturities`` selects the slices to fit (default: all). ``reference_spot`` is
     ``S_ref`` (the conversion price for a convertible). ``fix_alpha`` keeps ``α``
-    fixed (``0``: constant hazard). See the module docstring for the objective.
+    fixed (``0``: constant hazard). ``alpha_prior`` pulls a fitted ``α`` towards it
+    with ``alpha_weight`` (ignored when ``α`` is fixed). See the module docstring
+    for the objective.
     """
     require_non_negative("credit_spread", credit_spread)
     require_non_negative("credit_weight", credit_weight)
+    require_non_negative("alpha_weight", alpha_weight)
+    if fix_alpha is not None:
+        alpha_prior = None
     if not 0.0 <= recovery < 1.0:
         raise ValidationError("recovery must lie in [0, 1)")
     chosen = [
@@ -291,12 +327,19 @@ def calibrate_hazard_model(
         params = unpack(theta)
         gaps = [np.nan_to_num(m - q, nan=0.5) for m, q in zip(smiles(params), market, strict=True)]
         spread_gap = params.hazard * (1.0 - recovery) - credit_spread
-        return np.concatenate([*gaps, [math.sqrt(n_quotes) * credit_weight * spread_gap]])
+        extra = [math.sqrt(n_quotes) * credit_weight * spread_gap]
+        if alpha_prior is not None:
+            extra.append(math.sqrt(n_quotes) * 0.01 * alpha_weight * (params.alpha - alpha_prior))
+        return np.concatenate([*gaps, extra])
 
     atm = float(np.median(np.concatenate(market)))
     p0 = credit_spread / (1.0 - recovery)
     lo, hi = BOUNDS
-    start = [min(max(atm, lo[0]), hi[0]), min(p0, hi[1]), -1.0]
+    start = [
+        min(max(atm, lo[0]), hi[0]),
+        min(p0, hi[1]),
+        ALPHA_PRIOR if alpha_prior is None else min(max(alpha_prior, lo[2]), hi[2]),
+    ]
     lower, upper = list(lo), list(hi)
     if fix_alpha is not None:
         start, lower, upper = start[:2], lower[:2], upper[:2]
@@ -315,6 +358,9 @@ def calibrate_hazard_model(
         recovery=recovery,
         market_spread=credit_spread,
         credit_weight=credit_weight,
+        alpha_prior=alpha_prior,
+        alpha_weight=alpha_weight if alpha_prior is not None else 0.0,
+        alpha_fixed=fix_alpha is not None,
         maturities=tuple(s.maturity for s in chosen),
         strikes=tuple(strikes),
         market_vols=tuple(market),
@@ -325,6 +371,8 @@ def calibrate_hazard_model(
 
 
 __all__ = [
+    "ALPHA_PRIOR",
+    "ALPHA_WEIGHT",
     "BOUNDS",
     "HazardParameters",
     "JointCalibration",

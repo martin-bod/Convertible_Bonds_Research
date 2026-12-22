@@ -28,6 +28,8 @@ from cbresearch.calibration.implied import (
     solve_bracket,
 )
 from cbresearch.calibration.joint import (
+    ALPHA_PRIOR,
+    ALPHA_WEIGHT,
     HazardParameters,
     JointCalibration,
     calibrate_hazard_model,
@@ -44,6 +46,8 @@ from cbresearch.calibration.vol_surface import (
 )
 
 __all__ = [
+    "ALPHA_PRIOR",
+    "ALPHA_WEIGHT",
     "HazardParameters",
     "ImpliedCarry",
     "JointCalibration",

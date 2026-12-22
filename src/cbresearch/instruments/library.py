@@ -104,6 +104,16 @@ class TermSheet:
         return default_recovery(self.seniority)
 
     @property
+    def desk_alpha(self) -> float | None:
+        """Hazard exponent ``α`` set by hand (``credit_model.alpha``), if any.
+
+        A desk value for ``p(S) = p0 (S/S_ref)^α`` in the hedge model: the joint
+        calibration then keeps it and fits only ``σ`` and ``p0``.
+        """
+        alpha = (self.raw.get("credit_model") or {}).get("alpha")
+        return None if alpha is None else float(alpha)
+
+    @property
     def conversion_price(self) -> float:
         """Conversion price per share: ``denomination / conversion_rate``."""
         return self.denomination / self.conversion_rate

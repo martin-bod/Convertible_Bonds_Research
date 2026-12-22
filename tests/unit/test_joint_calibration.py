@@ -1,6 +1,7 @@
 """Joint calibration of volatility and credit in the hedge model."""
 
 import math
+from dataclasses import replace
 from datetime import date
 
 import numpy as np
@@ -77,6 +78,32 @@ def test_calibration_recovers_the_parameters_from_the_smile() -> None:
     assert const.params.alpha == 0.0
 
 
+def test_alpha_prior_and_fixed_alpha() -> None:
+    truth = HazardParameters(0.30, 0.04, -1.5, 100.0)
+    surface = _surface(truth)
+    free = calibrate_hazard_model(surface, 0.024, 100.0, recovery=0.4)
+    assert free.alpha_prior is None
+    assert not free.alpha_fixed
+    # the smile pins α weakly even when exact: the prior moves it at little cost
+    soft = calibrate_hazard_model(surface, 0.024, 100.0, recovery=0.4, alpha_prior=-0.5)
+    assert free.params.alpha < soft.params.alpha < -0.5
+    assert soft.rmse < 0.003
+    assert (soft.alpha_prior, soft.alpha_weight) == (-0.5, 0.2)
+    # a heavy weight pins it to the prior, at a cost on the smile
+    hard = calibrate_hazard_model(
+        surface, 0.024, 100.0, recovery=0.4, alpha_prior=-0.5, alpha_weight=100.0
+    )
+    assert hard.params.alpha == pytest.approx(-0.5, abs=0.05)
+    assert hard.rmse > soft.rmse
+    # a fixed α ignores the prior
+    fixed = calibrate_hazard_model(surface, 0.024, 100.0, fix_alpha=-1.0, alpha_prior=-0.5)
+    assert fixed.params.alpha == -1.0
+    assert fixed.alpha_fixed
+    assert fixed.alpha_prior is None
+    with pytest.raises(ValidationError):
+        calibrate_hazard_model(surface, 0.024, 100.0, alpha_prior=-1.0, alpha_weight=-1.0)
+
+
 def test_validation() -> None:
     surface = _surface(HazardParameters(0.3, 0.02, -1.0, 100.0))
     with pytest.raises(ValidationError):
@@ -108,4 +135,15 @@ def test_joint_calibration_of_a_saved_snapshot() -> None:
     assert fit.equity_only.credit_weight == 0.0
     rows = dict(joint_rows(fit))
     assert "vol pts" in rows["Smile error (RMS)"]
+    assert rows["α source"].startswith("smile, pulled towards -1.00")
+    assert fit.free is not None
+    assert "α free (no prior): α, smile error" in rows
     assert date.fromisoformat(snap.as_of)
+    # a desk α in the term sheet is kept, and fitted only σ and p0
+    desk = replace(terms, raw={**terms.raw, "credit_model": {"alpha": -1.3}})
+    assert desk.desk_alpha == -1.3
+    held = joint_calibration(snap, desk, 0.4, snap.credit_spread, with_free=False)
+    assert held.anchored.params.alpha == held.equity_only.params.alpha == -1.3
+    assert held.free is None
+    assert dict(joint_rows(held))["α source"].startswith("desk value")
+    assert terms.desk_alpha is None

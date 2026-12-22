@@ -152,6 +152,42 @@ The total-default value converges at first order in $\Delta\tau$ (the gaps betwe
 successive refinements halve). The partial-default value is converged to
 $2 \cdot 10^{-4}$ from 800 × 800. AFV find the same pattern.
 
+## Credit part of the Delta
+
+With $\alpha < 0$ the default intensity rises as the share falls, so the bond
+floor sinks with the share. Seen from the holder, the convertible is the share plus
+a short put whose strike slides down with the spot, and its Delta is higher than
+with a credit unrelated to the share. The hedger shorts more shares; the extra
+shares hedge the credit as well (the "alpha model" of convertible desks).
+
+`cbresearch.risk.credit_delta(bond, market, model)` measures it. It solves on one
+spatial grid, so the differences carry no grid noise:
+
+- `delta_tf`: Tsiveriotis–Fernandes, where the spread discounts the cash flows with
+  no link to the share;
+- `delta_flat`: the hedge model with $\alpha = 0$, same $p_0$, $\eta$ and $R$;
+- `delta`: the hedge model with the given $\alpha$;
+- `alpha_slope`: $\partial\Delta/\partial\alpha$, a central bump of $\pm 0.1$.
+
+`alpha_part = delta − delta_flat` is the part due to $\alpha$ (the sliding put).
+
+AFV bond (5 years, σ = 20 %, r = 5 %, spread 2 %), η = 1, R = 40 %, α = −1.2,
+800 × 500 grid, Delta in shares per bond (conversion ratio 1):
+
+| Spot | Δ TF | Δ α = 0 | Δ α = −1.2 | α part | ∂Δ/∂α |
+|---|---|---|---|---|---|
+| 40 | 0.035 | 0.022 | 0.364 | +0.342 | −0.386 |
+| 70 | 0.264 | 0.258 | 0.372 | +0.115 | −0.114 |
+| 100 | 0.634 | 0.686 | 0.703 | +0.017 | −0.017 |
+| 130 | 0.881 | 0.916 | 0.907 | −0.009 | +0.004 |
+
+Out of the money the credit dominates: at 40 the hedge is ten times the TF hedge,
+and its Delta no longer falls to zero as the share falls. Near the money the effect
+is a few points. Deep in the money it turns slightly negative, because default is
+then rarer than at the reference spot and the bond behaves more like the share.
+Since $\partial\Delta/\partial\alpha$ is large out of the money, the hedge there is
+only as good as $\alpha$ (note 17 on its calibration).
+
 ## Limitations
 
 * $p$ depends on $S$ (and optionally on $t$ through the market spread), not on a

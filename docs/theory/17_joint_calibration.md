@@ -111,6 +111,41 @@ The joint fit gives a lower price than both usual set-ups. Its diffusion $\sigma
 is lower than the surface's, by 1 to 7 points, because the default jump already
 accounts for part of the implied vol. The double count is largest for ASTS (+5.3).
 
+## Prior on α and desk value
+
+The flat valley along $\alpha$ is there even with an exact smile. On a synthetic
+smile made with $\alpha = -1.5$, a light prior at −0.5 moves the fit to −0.72 and
+the smile error stays below 0.3 vol point. The smile alone cannot pin $\alpha$, and
+an unconstrained fit lands wherever the optimiser stops along the valley. Two
+remedies, as on convertible desks:
+
+- **Prior** (`calibrate_hazard_model(..., alpha_prior=, alpha_weight=)`). The
+  objective gains $n\,(0.01\,w_\alpha)^2(\alpha - \alpha_{prior})^2$: with
+  $w_\alpha = 1$ a gap of 1 in $\alpha$ costs a 1 vol point error on every strike.
+  The defaults are $\alpha_{prior} = -1$, the middle of the usual −2 to −0.5 range,
+  and $w_\alpha = 0.2$.
+- **Desk value.** `credit_model.alpha` in the term sheet (`TermSheet.desk_alpha`)
+  fixes $\alpha$, and the fit keeps only $\sigma$ and $p_0$.
+
+The library fit (`gui.library_service.joint_calibration`) uses the desk value when
+there is one, and the prior otherwise. It also runs the free fit, to show how far
+the prior moves $\alpha$. Snapshots of 2026-12-11, anchored fit:
+
+| Bond | α free | smile error | α, w = 0.2 | smile error | α, w = 1 | smile error |
+|---|---|---|---|---|---|---|
+| AMZN | −4.47 | 0.22 | −2.48 | 0.38 | −1.05 | 0.55 |
+| MSTR | −0.43 | 0.74 | −0.43 | 0.74 | −0.46 | 0.75 |
+| BABA | −0.75 | 0.74 | −0.81 | 0.74 | −0.97 | 0.74 |
+| ASTS | −0.07 | 1.32 | −0.12 | 1.32 | −0.46 | 1.38 |
+
+(smile errors in vol points). The AMZN smile asks for a steep $\alpha$ and keeps
+part of it at $w = 0.2$. The others barely move, even though their smile barely
+pins $\alpha$ either. A weight of 1 brings every bond near −1. The weight is a
+judgment call, which is why the desk value exists.
+
+$\alpha$ serves the hedge (note 9, *Credit part of the Delta*). The rich or cheap
+signal of a convertible must come from inputs that do not use its own price.
+
 ## Limits
 
 - One constant $\sigma$: the term structure of the implied vol is not reproduced

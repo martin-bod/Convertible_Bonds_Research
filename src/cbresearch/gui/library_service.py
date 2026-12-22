@@ -14,7 +14,12 @@ from typing import Literal
 
 from cbresearch.calibration import ImpliedCarry, VolSurface, convertible_horizon, solve_bracket
 from cbresearch.calibration.heston import HestonCalibration, calibrate_heston
-from cbresearch.calibration.joint import JointCalibration, calibrate_hazard_model
+from cbresearch.calibration.joint import (
+    ALPHA_PRIOR,
+    ALPHA_WEIGHT,
+    JointCalibration,
+    calibrate_hazard_model,
+)
 from cbresearch.calibration.local_vol import dupire_local_vol
 from cbresearch.core.exceptions import ValidationError
 from cbresearch.gui.service import MarketInputs, ModelSpec, price
@@ -465,41 +470,73 @@ class JointFit:
     anchored: JointCalibration
     """Fit to the smile with the hazard anchored to the credit spread (weight 1)."""
     equity_only: JointCalibration
-    """Fit to the smile alone: the credit implied by the options."""
+    """Fit to the smile alone (same ``α`` rule): the credit implied by the options."""
+    free: JointCalibration | None = None
+    """Anchored fit with ``α`` free and no prior (``None`` when ``α`` is not fitted
+    freely anyway): shows how far the prior or the desk value moves ``α``."""
+
+    @property
+    def alpha_source(self) -> str:
+        """Where ``α`` comes from: desk value, smile with a prior, or smile alone."""
+        a = self.anchored
+        if a.alpha_fixed:
+            return "desk value (term sheet credit_model.alpha)"
+        if a.alpha_prior is not None:
+            return f"smile, pulled towards {a.alpha_prior:+.2f} (weight {a.alpha_weight:g})"
+        return "smile alone"
 
 
 def joint_calibration(
-    snap: MarketSnapshot, terms: TermSheet, recovery: float, credit_spread: float
+    snap: MarketSnapshot,
+    terms: TermSheet,
+    recovery: float,
+    credit_spread: float,
+    *,
+    alpha_prior: float | None = ALPHA_PRIOR,
+    alpha_weight: float = ALPHA_WEIGHT,
+    with_free: bool = True,
 ) -> JointFit:
     """Fit ``(σ, p0, α)`` of the hedge model with total default to the snapshot.
 
     The smile is the calibrated surface's slice nearest to the bond's horizon,
-    ``S_ref`` the conversion price; see :mod:`cbresearch.calibration.joint`.
+    ``S_ref`` the conversion price; see :mod:`cbresearch.calibration.joint`. ``α``
+    is the term sheet's desk value (:attr:`TermSheet.desk_alpha`) when it has one,
+    otherwise fitted with ``alpha_prior`` (``None``: no prior). ``with_free`` adds
+    the fit with ``α`` free, for comparison.
     """
     surface = calibrate(snap).surface
     if surface is None:
         raise ValidationError("this snapshot has no calibrated volatility surface")
     horizon = bond_horizon(snap, terms)
     slice_ = min(surface.slices, key=lambda s: abs(s.maturity - horizon))
-    fits = [
-        calibrate_hazard_model(
+    desk = terms.desk_alpha
+
+    def fit(weight: float, prior: float | None, fixed: float | None) -> JointCalibration:
+        return calibrate_hazard_model(
             surface,
             credit_spread,
             terms.conversion_price,
             recovery=recovery,
-            credit_weight=w,
+            credit_weight=weight,
             maturities=[slice_.maturity],
+            fix_alpha=fixed,
+            alpha_prior=prior,
+            alpha_weight=alpha_weight,
         )
-        for w in (1.0, 0.0)
-    ]
-    return JointFit(*fits)
+
+    anchored = fit(1.0, alpha_prior, desk)
+    equity_only = fit(0.0, alpha_prior, desk)
+    constrained = desk is not None or alpha_prior is not None
+    free = fit(1.0, None, None) if with_free and constrained else None
+    return JointFit(anchored, equity_only, free)
 
 
 def joint_rows(fit: JointFit) -> list[tuple[str, str]]:
     """Rows describing the joint calibration, for display."""
     a, e = fit.anchored, fit.equity_only
-    return [
+    rows = [
         ("Expiry fitted", f"{a.maturities[0]:.2f} y, {len(a.strikes[0])} strikes"),
+        ("α source", fit.alpha_source),
         ("σ (diffusion)", f"{a.params.sigma:.2%}"),
         ("p0 at the conversion price / α", f"{a.params.hazard:.2%} / {a.params.alpha:+.2f}"),
         ("Spread: market / model", f"{a.market_spread:.2%} / {a.implied_spread:.2%}"),
@@ -508,8 +545,17 @@ def joint_rows(fit: JointFit) -> list[tuple[str, str]]:
             "Options alone: spread, σ, α",
             f"{e.implied_spread:.2%}, {e.params.sigma:.2%}, {e.params.alpha:+.2f}",
         ),
-        ("Applied", "model = hedge model PDE, η = 1, σ, α; spread = p0 (1 − R)"),
     ]
+    if fit.free is not None:
+        f = fit.free
+        rows.append(
+            (
+                "α free (no prior): α, smile error",
+                f"{f.params.alpha:+.2f}, {f.rmse * 100:.2f} vol pts",
+            )
+        )
+    rows.append(("Applied", "model = hedge model PDE, η = 1, σ, α; spread = p0 (1 − R)"))
+    return rows
 
 
 def credit_curve_text(snap: MarketSnapshot) -> str:

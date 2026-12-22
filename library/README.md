@@ -68,5 +68,6 @@ Optional fields used by the pricer:
 | `dividend_protection.type` | `full`, `threshold` (+ `threshold_yield`), `none`, `unknown` | Priced dividend yield: 0, capped at the threshold, or the full yield |
 | `calls[]` | `{"type": "provisional", "start", "end", "trigger": 1.3, "price": 1.0}` | Soft call (trigger as a fraction of the conversion price) |
 | `puts[]` | `{"type": "holder", "date", "price": 1.0}` | Holder put |
+| `credit_model.alpha` | negative number, e.g. `-1.2` | Desk value of the hazard exponent α in `p(S) = p0 (S/S_ref)^α`: the joint calibration keeps it and fits only σ and p0 (without it, α is fitted to the smile, pulled towards −1) |
 
 Full guide to the inputs and their calibration: [`docs/guide/user_guide.md`](../docs/guide/user_guide.md).
