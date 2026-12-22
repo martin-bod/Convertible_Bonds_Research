@@ -2,7 +2,8 @@
 
 For each world ``α`` and starting spot, hedges the AFV bond for one year with the
 Deltas of TF, the hedge model with ``α = 0``, and the hedge model with several
-``α`` (the world's among them), on common paths, and prints the P&L tables in
+``α`` (the world's among them), and the minimum-variance and jump-to-default
+hedges of the world's model, on common paths, and prints the P&L tables in
 Markdown (see :mod:`cbresearch.hedging.credit_hedge` and theory note 10).
 
 Usage::
@@ -36,7 +37,7 @@ def main() -> None:
     )
     for world_alpha in WORLD_ALPHAS:
         world = HazardModel(eta=1.0, recovery=0.4, alpha=world_alpha)
-        hedgers = credit_hedgers(world, HEDGE_ALPHAS)
+        hedgers = credit_hedgers(world, HEDGE_ALPHAS, jump_aware=True)
         for spot in SPOTS:
             c = compare_hedges(
                 AFV_BOND,

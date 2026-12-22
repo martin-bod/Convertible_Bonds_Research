@@ -179,20 +179,60 @@ the pricing model.
 - **The model Delta is not the minimum-variance hedge.** Over all paths, the
   dispersion keeps falling with a steeper $\alpha$ than the world's: the extra
   shares offset part of the default jump, which no Delta hedge removes (−38 per
-  bond on default at spot 40 with the world's Delta). With shares alone there are
-  two risks, the diffusion and the jump, for one hedge ratio $h$. The variance per
-  unit of time, $(V_S - h)^2\sigma^2 S^2 + p\,(V_D - V + h\eta S)^2$ with $V_D$
-  the bond value just after default, is smallest at
+  bond on default at spot 40 with the world's Delta).
 
-  $$h_{MV} = \frac{\sigma^2 S^2\, V_S + p\,\eta S\,(V - V_D)}{\sigma^2 S^2 + p\,\eta^2 S^2},$$
+### Minimum-variance hedge
 
-  between the model Delta $V_S$ and the jump-to-default hedge $(V - V_D)/(\eta S)$.
-  Removing both risks takes a second instrument, a CDS or a put.
+With shares alone there are two risks, the diffusion and the jump, for one hedge
+ratio $h$. Over $dt$ the diffusion moves the hedged book by
+$(V_S - h)\sigma S\,dW$, and a default (probability $p\,dt$) moves it by
+$V_D - V + h\eta S$. Here $V_D$ is the bond just after default: $RF$, or the
+shares $\kappa S(1-\eta)$ when converting is allowed and worth more. The variance
+per unit of time,
+$(V_S - h)^2\sigma^2 S^2 + p\,(V_D - V + h\eta S)^2$, is smallest at
+
+$$h_{MV} = \frac{\sigma^2\, V_S + p\,\eta^2\, h_J}{\sigma^2 + p\,\eta^2},
+\qquad h_J = \frac{V - V_D}{\eta S}.$$
+
+It is a weighted mean of the model Delta $V_S$ and the jump-to-default hedge
+$h_J$, which leaves the book flat on default. The weights are the share variances
+from the diffusion ($\sigma^2$) and from the jump ($p\eta^2$).
+`hedging.JumpAwareHedge` gives either ratio, and `credit_hedgers(...,
+jump_aware=True)` adds both to the study (labels `h_MV`, `h_J`). World
+$\alpha = -1.5$, same paths as above:
+
+| Spot | Hedge | Δ0 | std | std no default | mean default |
+|---|---|---|---|---|---|
+| 40 | α = −1.5 (model Delta) | 0.48 | 13.61 | 0.52 | −37.8 |
+| 40 | $h_{MV}$ | 1.17 | **6.91** | 6.14 | −8.6 |
+| 40 | $h_J$ | 1.38 | 8.07 | 8.33 | +1.1 |
+| 70 | α = −1.5 (model Delta) | 0.41 | 9.52 | 0.63 | −39.5 |
+| 70 | $h_{MV}$ | 0.73 | **6.19** | 4.95 | −15.9 |
+| 70 | $h_J$ | 0.95 | 8.13 | 8.22 | +0.9 |
+| 100 | α = −1.5 (model Delta) | 0.71 | 3.75 | 0.52 | −13.5 |
+| 100 | $h_{MV}$ | 0.77 | **2.61** | 2.04 | −6.4 |
+| 100 | $h_J$ | 0.83 | 3.80 | 3.82 | +0.4 |
+
+- $h_{MV}$ cuts the total dispersion by a further 30 to 50 % from the model Delta.
+  The jump hedge $h_J$ removes the default loss, but it swaps it for diffusion noise
+  that is just as large.
+- The cost is visible: out of the money, $h_{MV}$ shorts more shares than the
+  conversion ratio (1.17 for 1 at spot 40). The P&L without default becomes ten
+  times noisier, and becomes a bet on default. Only the default pays for that
+  short. If the real intensity is lower than the model's $p$, the hedger carries a
+  large short for nothing.
+- It all rests on $p(S)$, so on $p_0$ and $\alpha$, more than the Delta does: the
+  weight $p\eta^2$ grows as the share falls.
+- In practice the Delta of the model with a calibrated $\alpha$ is the hedge of
+  the diffusion and the spread. The jump is hedged apart, with a CDS or a put,
+  sized from $h_J - V_S$. $h_{MV}$ is the best one can do with shares alone; it is
+  a ceiling on what a share-only hedge can achieve, rather than a desk rule.
 
 ## Limits
 
-* The hedge is a share-only delta hedge: no credit hedge (CDS) or vega hedge, and
-  no minimum-variance ratio between the diffusion and the default jump (see above).
+* The hedge uses shares only: no credit hedge (CDS) or vega hedge. The
+  minimum-variance ratio trades the diffusion against the default jump, and does
+  not remove either.
 * Rates and spread stay constant along a path, so the credit P&L of a real book is
   absent; the implied volatility moves only through the single deterministic shock
   (no stochastic implied vol, no vega hedge).

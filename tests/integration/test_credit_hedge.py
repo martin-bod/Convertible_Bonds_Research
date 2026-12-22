@@ -9,6 +9,7 @@ from cbresearch.core.exceptions import ValidationError
 from cbresearch.examples import AFV_BOND, AFV_MARKET_TF
 from cbresearch.hedging import (
     DefaultScenario,
+    JumpAwareHedge,
     ValueSurface,
     compare_hedges,
     credit_hedgers,
@@ -82,6 +83,47 @@ def test_the_world_alpha_hedges_best_out_of_the_money() -> None:
     assert table.count("\n") == 4
     with pytest.raises(KeyError):
         c.run("nope")
+
+
+def test_jump_aware_hedge_ratios() -> None:
+    """h_MV lies between the model Delta and the jump hedge, which flattens default."""
+    market = replace(AFV_MARKET_TF, spot=60.0)
+    surface = ValueSurface.from_pde(AFV_BOND, market, HazardPDEPricer(300, 200, model=WORLD))
+    scenario = DefaultScenario.from_model(WORLD, AFV_BOND, market)
+    spots = np.array([40.0, 60.0, 90.0])
+    mv = JumpAwareHedge(surface, scenario, 0.2, AFV_BOND.face)
+    jump = JumpAwareHedge(surface, scenario, 0.2, AFV_BOND.face, jump_only=True)
+    delta = surface.at(0.0, spots).delta
+    h_mv, h_j = mv.at(0.0, spots).delta, jump.at(0.0, spots).delta
+    assert np.all((np.minimum(delta, h_j) <= h_mv) & (h_mv <= np.maximum(delta, h_j)))
+    # the jump hedge makes the book flat on default: V_D − V + h_J η S = 0
+    v = surface.at(0.0, spots).value
+    np.testing.assert_allclose(mv.value_after_default(0.0, spots) - v + h_j * spots, 0.0)
+    # a tiny volatility leaves only the jump to hedge
+    calm = JumpAwareHedge(surface, scenario, 1e-6, AFV_BOND.face)
+    np.testing.assert_allclose(calm.at(0.0, spots).delta, h_j, rtol=1e-6)
+    with pytest.raises(ValidationError):
+        JumpAwareHedge(surface, replace(scenario, eta=0.0), 0.2, AFV_BOND.face)
+
+
+def test_minimum_variance_hedge_beats_the_model_delta() -> None:
+    market = replace(AFV_MARKET_TF, spot=40.0)
+    c = compare_hedges(
+        AFV_BOND,
+        market,
+        WORLD,
+        credit_hedgers(WORLD, n_space=N_SPACE, n_time=N_TIME, jump_aware=True),
+        horizon=0.5,
+        steps_per_year=100,
+        n_paths=2000,
+        seed=7,
+        n_space=N_SPACE,
+        n_time=N_TIME,
+    )
+    world, mv, jump = c.run("α = -1.2 (world)"), c.run("h_MV (world)"), c.run("h_J (world)")
+    assert mv.std < world.std
+    assert jump.mean_default == pytest.approx(0.0, abs=2.0)  # default almost hedged
+    assert jump.std_no_default > world.std_no_default  # paid for with diffusion noise
 
 
 def test_compare_validation() -> None:

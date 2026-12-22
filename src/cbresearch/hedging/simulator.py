@@ -53,6 +53,7 @@ is zero for any hedge; its dispersion shrinks as the rebalancing gets finer.
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import IntEnum
+from typing import Protocol
 
 import numpy as np
 
@@ -60,7 +61,7 @@ from cbresearch.core.exceptions import ValidationError
 from cbresearch.core.types import FloatArray, IntArray
 from cbresearch.core.validation import require_int_at_least, require_non_negative
 from cbresearch.hedging.paths import DefaultScenario, SpotPaths
-from cbresearch.hedging.surface import ValueSurface
+from cbresearch.hedging.surface import SurfacePoint, ValueSurface
 from cbresearch.instruments.convertible import ConvertibleBond
 from cbresearch.market.market_data import MarketData
 
@@ -76,6 +77,19 @@ COMPONENTS = (
     "default",
     "residual",
 )
+
+
+class DeltaSource(Protocol):
+    """Anything that gives a hedge ratio over time: a :class:`ValueSurface` or a rule on one."""
+
+    @property
+    def maturity(self) -> float:
+        """Last time covered."""
+        ...
+
+    def at(self, t: float, spots: FloatArray) -> SurfacePoint:
+        """Value and hedge ratio (``delta``) at ``t`` for each share price."""
+        ...
 
 
 class ExitReason(IntEnum):
@@ -206,7 +220,7 @@ def delta_hedge(
     hedge_ratio: float = 1.0,
     default: DefaultScenario | None = None,
     remark: Remark | None = None,
-    hedge_surface: ValueSurface | None = None,
+    hedge_surface: DeltaSource | None = None,
 ) -> HedgeResult:
     """Simulate a long bond, short ``hedge_ratio·Δ`` shares book along ``paths``.
 

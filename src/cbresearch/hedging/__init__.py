@@ -16,7 +16,10 @@ See :mod:`cbresearch.hedging.simulator` for the accounting and the P&L attributi
 from cbresearch.hedging.credit_hedge import (
     HedgeComparison,
     HedgePricer,
+    Hedger,
     HedgeRun,
+    JumpAwareHedge,
+    MinVariance,
     compare_hedges,
     credit_hedgers,
 )
@@ -30,6 +33,7 @@ from cbresearch.hedging.paths import (
 )
 from cbresearch.hedging.simulator import (
     COMPONENTS,
+    DeltaSource,
     ExitReason,
     HedgeCosts,
     HedgeResult,
@@ -49,6 +53,7 @@ __all__ = [
     "COMPONENTS",
     "Breakeven",
     "DefaultScenario",
+    "DeltaSource",
     "ExerciseTerms",
     "ExitReason",
     "HedgeComparison",
@@ -57,6 +62,9 @@ __all__ = [
     "HedgeResult",
     "HedgeRun",
     "HedgeSummary",
+    "Hedger",
+    "JumpAwareHedge",
+    "MinVariance",
     "Remark",
     "SpotPaths",
     "SurfacePoint",

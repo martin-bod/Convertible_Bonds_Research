@@ -26,6 +26,7 @@ two can be checked against each other.
 | 16 | [Local volatility](16_local_volatility.md) | `calibration/local_vol.py`, `market/local_vol.py`, PDEs, Monte Carlo |
 | 17 | [Joint calibration of volatility and credit](17_joint_calibration.md) | `calibration/joint.py`, hedge-model PDE |
 | 18 | [Heston stochastic volatility](18_heston.md) | `market/heston.py`, `calibration/heston.py`, Monte Carlo |
+| 19 | [The alpha model: the credit in the Delta](19_alpha_model.md) | `risk/credit.py`, `calibration/joint.py`, `hedging/credit_hedge.py` |
 
 ## Three quantities that must not be confused
 

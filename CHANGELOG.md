@@ -6,6 +6,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- Minimum-variance hedge under default. `hedging.JumpAwareHedge` gives
+  `h_MV = (σ² V_S + p η² h_J) / (σ² + p η²)`, the weighted mean of the model Delta
+  and the jump-to-default hedge `h_J = (V − V_D)/(η S)`, or `h_J` alone. Any such
+  rule plugs into `delta_hedge(..., hedge_surface=)` (protocol `DeltaSource`).
+  `compare_hedges` accepts `MinVariance(pricer)` hedgers, and
+  `credit_hedgers(..., jump_aware=True)` adds both. With world α = −1.5, `h_MV` cuts
+  the P&L dispersion by 30–50 % from the model Delta. The cost: shorting more shares
+  than the conversion ratio out of the money, and a ten times noisier P&L without
+  default. Theory note 10.
+
+- Theory note 19, *The alpha model*: credit Delta, calibration of α, hedge study and
+  minimum-variance hedge in one chapter.
+
 - Credit hedge study. `delta_hedge(..., hedge_surface=)` takes the Delta from
   another model while the bond stays marked on the first. `hedging.compare_hedges`
   hedges along paths of a world with p(S) = p0 (S/S_ref)^α, using several
