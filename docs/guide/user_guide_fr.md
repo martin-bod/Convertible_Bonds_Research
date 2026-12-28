@@ -53,7 +53,9 @@ Installation des dépendances optionnelles : `pip install -e ".[gui,market]"`.
      les données Yahoo + FRED, qui sont enregistrées dans `data/market/`. Si FRED refuse
      la requête, le spread et la courbe de crédit du dernier snapshot sont repris, et sa
      source le signale. Pour rafraîchir toutes les obligations d'un coup :
-     `python scripts/refresh_snapshots.py` ;
+     `python scripts/refresh_snapshots.py`. Le workflow GitHub *Snapshots* le lance
+     chaque vendredi à 21 h UTC et commite les nouveaux fichiers (ou à la demande :
+     *Actions → Snapshots → Run workflow*) ; `git pull` les ramène ici ;
    - choisis la **volatilité** : surface calibrée au prix de conversion et à l'horizon de
      l'obligation (recommandé, par défaut), implicite au prix de conversion ou ATM sur
      l'échéance la plus longue, ou historique 1 an ; ou **vol locale (Dupire)** : toute la

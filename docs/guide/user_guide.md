@@ -62,7 +62,9 @@ Both share the same pricing back end, so a price in one is reproducible in the o
    - pick a saved **snapshot**, or press **Download today** (Yahoo + FRED; saved in
      `data/market/`; if FRED refuses the request, the credit spread and curve of the
      latest snapshot are carried over and its source says so). To refresh every bond at once:
-     `python scripts/refresh_snapshots.py`;
+     `python scripts/refresh_snapshots.py`. The GitHub workflow *Snapshots* runs it
+     every Friday at 21:00 UTC and commits the new files (or on demand: *Actions →
+     Snapshots → Run workflow*); `git pull` brings them here;
    - pick the **volatility**: calibrated surface at the conversion price and the bond's
      horizon (recommended, default), implied at the conversion price or at the money on
      the longest expiry, or 1-year historical; or **local volatility (Dupire)**: the

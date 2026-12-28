@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- GitHub workflow *Snapshots* (`.github/workflows/snapshots.yml`): every Friday at
+  21:00 UTC, and on demand, it runs `scripts/refresh_snapshots.py` and commits the
+  new `data/market/` files, so cb-watch's evening brief prices from fresh data. A
+  failed bond is skipped, the others are committed, and the run is marked failed.
+
 - CB Pricer Arb: **Credit Delta (α model)** button (after *Price*). It shows the TF,
   α = 0 and α Deltas, the α part, ∂Δ/∂α, the default intensity at the spot, h_J,
   h_MV and the jump left to hedge apart (`library_service.credit_delta_rows`). The
