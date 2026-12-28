@@ -30,7 +30,7 @@ from cbresearch.gui.library_service import (
 )
 from cbresearch.gui.service import Model, ModelSpec
 from cbresearch.instruments.library import load_terms
-from cbresearch.market.yahoo import MarketSnapshot, OptionQuote
+from cbresearch.market.yahoo import MarketSnapshot, OptionQuote, snapshot_path
 
 BOND = "AMZN_0.75_2030"
 SPEC = ModelSpec(model=Model.TF_PDE, n_space=300, n_time=150)
@@ -215,7 +215,7 @@ def test_download_carries_the_spread_over_when_fred_refuses(
         credit_source="FRED X (2026-12-09)",
         credit_curve=[(2.0, 0.01), (8.5, 0.014)],
     )
-    old.save(ls.snapshot_path(BOND, old.as_of, tmp_path))
+    old.save(snapshot_path(BOND, old.as_of, tmp_path))
     calls: list[float | None] = []
 
     def fake_fetch(*_: object, credit_spread: float | None = None, **__: object) -> MarketSnapshot:

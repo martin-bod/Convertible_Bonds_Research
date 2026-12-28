@@ -18,9 +18,11 @@ from cbresearch import examples as ex
 from cbresearch.instruments import ConvertibleBond
 from cbresearch.market import MarketData
 from cbresearch.pricing.black_scholes import BlackScholesApproximation
-from cbresearch.pricing.credit import HazardModel, HazardPDEPricer
+from cbresearch.pricing.credit import HazardModel, HazardPDEPricer, RecoveryBasis
+from cbresearch.pricing.policy import CallTreatment
 from cbresearch.pricing.trees import CRRPricer, Discounting, TrinomialPricer
 from cbresearch.pricing.tsiveriotis_fernandes import (
+    ConstraintMethod,
     TFBinomialPricer,
     TFEuropeanClosedForm,
     TFPDEPricer,
@@ -52,15 +54,17 @@ ENGINES: dict[str, Engine] = {
     "trinomial_risk_free": _price(TrinomialPricer(N_TREE)),
     "tf_binomial": _price(TFBinomialPricer(N_TREE)),
     "tf_trinomial": _price(TFTrinomialPricer(N_TREE)),
-    "tf_binomial_cash_call": _price(TFBinomialPricer(N_TREE, call_treatment="cash")),
+    "tf_binomial_cash_call": _price(TFBinomialPricer(N_TREE, call_treatment=CallTreatment.CASH)),
     "tf_pde_implicit": _price(TFPDEPricer(*PDE_GRID)),
-    "tf_pde_projection": _price(TFPDEPricer(*PDE_GRID, constraints="projection")),
+    "tf_pde_projection": _price(TFPDEPricer(*PDE_GRID, constraints=ConstraintMethod.PROJECTION)),
     "hazard_partial": _price(HazardPDEPricer(*PDE_GRID, model=HazardModel(eta=0.0))),
     "hazard_total": _price(HazardPDEPricer(*PDE_GRID, model=HazardModel(eta=1.0))),
     "hazard_bond_recovery_alpha": _price(
         HazardPDEPricer(
             *PDE_GRID,
-            model=HazardModel(eta=0.5, recovery=0.4, recovery_basis="bond_component", alpha=-1.2),
+            model=HazardModel(
+                eta=0.5, recovery=0.4, recovery_basis=RecoveryBasis.BOND_COMPONENT, alpha=-1.2
+            ),
         )
     ),
 }

@@ -10,8 +10,7 @@ from cbresearch import examples as ex
 from cbresearch.calibration import SmoothSurface, VolSlice, VolSurface, dupire_local_vol
 from cbresearch.calibration.local_vol import SmoothSmile
 from cbresearch.core.exceptions import ValidationError
-from cbresearch.instruments import ConvertibleBond
-from cbresearch.instruments.convertible import ConversionWindow
+from cbresearch.instruments import ConversionWindow, ConvertibleBond
 from cbresearch.market import LocalVolSurface, MarketData
 from cbresearch.pricing.black_scholes.vanilla import call_price
 from cbresearch.pricing.credit import HazardModel, HazardPDEPricer
@@ -146,7 +145,7 @@ def test_skew_changes_the_pde_and_monte_carlo_prices_alike() -> None:
     mc_local = mc.price(ex.AMERICAN_NO_CALL, local)
     mc_effect = mc_local.price - mc.price(ex.AMERICAN_NO_CALL, flat).price
     assert abs(pde_effect) > 0.05
-    se = float(mc_local.diagnostics["stderr"])  # type: ignore[arg-type]
+    se = float(mc_local.diagnostics["stderr"])
     assert mc_effect == pytest.approx(pde_effect, abs=4.0 * se + 0.05)
     # Vega: a volatility bump shifts the local vol surface
     up = hazard.price(ex.AMERICAN_NO_CALL, local.bumped(volatility=0.01)).price

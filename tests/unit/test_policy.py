@@ -19,7 +19,7 @@ def run(
     cc: float = 0.0,
     c: float | None = None,
     treatment: CallTreatment = CallTreatment.CASH,
-):  # type: ignore[no-untyped-def]
+) -> tuple[float, float, int]:
     res = apply_exercise_policy(
         np.array([v]),
         np.array([v if c is None else c]),

@@ -1,6 +1,7 @@
 """Credit spread curves from the FRED ICE BofA indices, in snapshots and the GUI."""
 
 import dataclasses
+import urllib.request
 from datetime import date
 from pathlib import Path
 
@@ -110,7 +111,7 @@ def test_fred_latest_picks_the_value_on_or_before_the_date(
         def __exit__(self, *_: object) -> None:
             self.close()
 
-    monkeypatch.setattr(yahoo.urllib.request, "urlopen", lambda *_, **__: Response(body))
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *_, **__: Response(body))
     assert yahoo.fred_latest("X") == ("2026-12-21", 1.30)
     assert yahoo.fred_latest("X", date(2026, 12, 20)) == ("2026-12-17", 1.10)
     with pytest.raises(ValidationError):

@@ -1,6 +1,7 @@
 """GUI back end: inputs → contract, every model, Greeks and display rows."""
 
 import dataclasses
+from typing import Any
 
 import pytest
 
@@ -30,7 +31,7 @@ from cbresearch.pricing.tsiveriotis_fernandes import (
     TFTrinomialPricer,
 )
 
-FAST = {"n_steps": 200, "n_space": 200, "n_time": 100, "n_paths": 2000}
+FAST: dict[str, Any] = {"n_steps": 200, "n_space": 200, "n_time": 100, "n_paths": 2000}
 
 
 def test_default_inputs_build_the_canonical_contract() -> None:

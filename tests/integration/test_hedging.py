@@ -23,7 +23,7 @@ from cbresearch.hedging import (
 )
 from cbresearch.market import MarketData
 from cbresearch.market.heston import HestonParameters
-from cbresearch.pricing.credit import HazardModel, HazardPDEPricer
+from cbresearch.pricing.credit import HazardModel, HazardPDEPricer, RecoveryBasis
 from cbresearch.pricing.tsiveriotis_fernandes import TFPDEPricer
 
 PDE = TFPDEPricer(n_space=400, n_time=500)
@@ -133,7 +133,7 @@ def test_scenario_validation() -> None:
         simulate_paths(100.0, hedge_times(1.0), volatility=0.2, drift=0.0, n_paths=3)
     with pytest.raises(ValidationError):
         DefaultScenario.from_model(
-            HazardModel(recovery=0.4, recovery_basis="bond_component"), BOND, ex.MARKET
+            HazardModel(recovery=0.4, recovery_basis=RecoveryBasis.BOND_COMPONENT), BOND, ex.MARKET
         )
 
 

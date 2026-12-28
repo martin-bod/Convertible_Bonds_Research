@@ -15,8 +15,8 @@ def test_flat_curve() -> None:
 def test_market_data_properties_and_bumps() -> None:
     m = MarketData(100.0, 0.2, 0.03, 0.01, 0.02)
     assert m.risky_rate == pytest.approx(0.05)
-    assert m.risky_curve.rate == pytest.approx(0.05)
-    assert m.risk_free_curve.rate == pytest.approx(0.03)
+    assert m.risky_curve.zero_rate(1.0) == pytest.approx(0.05)
+    assert m.risk_free_curve.zero_rate(1.0) == pytest.approx(0.03)
     b = m.bumped(volatility=0.01, credit_spread=-0.005)
     assert b.volatility == pytest.approx(0.21)
     assert b.credit_spread == pytest.approx(0.015)

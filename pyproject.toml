@@ -127,7 +127,7 @@ convention = "numpy"
 python_version = "3.12"
 strict = true
 warn_unreachable = true
-files = ["src"]
+files = ["src", "tests"]
 plugins = []
 
 [[tool.mypy.overrides]]
@@ -137,5 +137,5 @@ ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
 # matplotlib's Tk backend is not annotated.
-module = "cbresearch.gui.app"
+module = ["cbresearch.gui.app", "tests.unit.test_gui_app"]
 disallow_untyped_calls = false

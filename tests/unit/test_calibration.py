@@ -24,6 +24,7 @@ from cbresearch.calibration import (
     implied_volatility,
     solve_bracket,
 )
+from cbresearch.calibration.vanilla import OptionKind
 from cbresearch.core.exceptions import ValidationError
 from cbresearch.gui.library_service import calibrate, market_inputs
 from cbresearch.instruments.library import load_terms
@@ -39,10 +40,9 @@ def _skew(k: float) -> float:
     return 0.30 - 0.15 * math.log(k / S)
 
 
-def _book(t: float, kind: str, n_steps: int = 100) -> dict[float, float]:
+def _book(t: float, kind: OptionKind, n_steps: int = 100) -> dict[float, float]:
     return {
-        float(k): american_price(kind, S, k, t, R, Y, _skew(k), n_steps=n_steps)  # type: ignore[arg-type]
-        for k in STRIKES
+        float(k): american_price(kind, S, k, t, R, Y, _skew(k), n_steps=n_steps) for k in STRIKES
     }
 
 
@@ -62,12 +62,15 @@ def test_american_tree_limits() -> None:
 
 @pytest.mark.parametrize("american", [True, False])
 @pytest.mark.parametrize("kind", ["call", "put"])
-def test_implied_vol_round_trip(kind: str, american: bool) -> None:
-    price = (american_price if american else european_price)(kind, S, 95.0, 1.5, R, Y, 0.37)  # type: ignore[operator]
-    vol = implied_vol(kind, price, S, 95.0, 1.5, R, Y, american=american)  # type: ignore[arg-type]
+def test_implied_vol_round_trip(kind: OptionKind, american: bool) -> None:
+    if american:
+        price = american_price(kind, S, 95.0, 1.5, R, Y, 0.37)
+    else:
+        price = european_price(kind, S, 95.0, 1.5, R, Y, 0.37)
+    vol = implied_vol(kind, price, S, 95.0, 1.5, R, Y, american=american)
     assert vol == pytest.approx(0.37, abs=1e-6)
     with pytest.raises(ValidationError):
-        implied_vol(kind, 1e6, S, 95.0, 1.5, R, Y, american=american)  # type: ignore[arg-type]
+        implied_vol(kind, 1e6, S, 95.0, 1.5, R, Y, american=american)
 
 
 # ------------------------------------------------------------------ carry
@@ -183,7 +186,7 @@ def test_solve_bracket_edges() -> None:
 # ------------------------------------------------------------------ snapshots
 
 
-def _quotes(expiry: str, t: float, kind: str) -> list[OptionQuote]:
+def _quotes(expiry: str, t: float, kind: OptionKind) -> list[OptionQuote]:
     book = _book(t, kind)
     return [OptionQuote(expiry, k, v - 0.05, v + 0.05, _skew(k)) for k, v in book.items()]
 

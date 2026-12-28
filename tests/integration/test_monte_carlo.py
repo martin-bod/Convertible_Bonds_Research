@@ -155,8 +155,8 @@ def test_frozen_exercise_rule() -> None:
 def test_control_variate_has_the_known_mean_and_cuts_the_error() -> None:
     """The stopped conversion shares average κS0, and the control lowers the error."""
     bond = ex.CALLABLE_PUTABLE
-    plain = replace(MC, control_variate=False).price(bond, M0)  # type: ignore[arg-type]
-    cv = MC.price(bond, M0)  # type: ignore[arg-type]
+    plain = replace(MC, control_variate=False).price(bond, M0)
+    cv = MC.price(bond, M0)
     d = cv.diagnostics
     assert d["control_variate"]
     assert not plain.diagnostics["control_variate"]

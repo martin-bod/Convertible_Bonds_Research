@@ -8,7 +8,11 @@ import pytest
 
 from cbresearch.pricing.credit import HazardModel, HazardPDEPricer
 from cbresearch.pricing.trees import TrinomialPricer
-from cbresearch.pricing.tsiveriotis_fernandes import TFPDEPricer, TFTrinomialPricer
+from cbresearch.pricing.tsiveriotis_fernandes import (
+    ConstraintMethod,
+    TFPDEPricer,
+    TFTrinomialPricer,
+)
 from tests.fixtures import afv2003 as afv
 
 
@@ -29,7 +33,9 @@ def test_tf_partially_implicit_table4() -> None:
 
 
 def test_tf_explicit_constraints_table4() -> None:
-    res = TFPDEPricer(3200, 3200, constraints="projection").price(afv.BOND, afv.MARKET_TF)
+    res = TFPDEPricer(3200, 3200, constraints=ConstraintMethod.PROJECTION).price(
+        afv.BOND, afv.MARKET_TF
+    )
     assert res.price == pytest.approx(afv.TF_EXPLICIT[3200], abs=2e-3)
 
 

@@ -62,7 +62,9 @@ def test_no_default_matches_tf_without_spread() -> None:
 @pytest.mark.parametrize("eta", [0.0, 0.5, 1.0])
 def test_recovery_bases_agree_without_recovery(eta: float) -> None:
     face = HazardPDEPricer(200, 200, model=HazardModel(eta=eta))
-    bond = dataclasses.replace(face, model=HazardModel(eta=eta, recovery_basis="bond_component"))
+    bond = dataclasses.replace(
+        face, model=HazardModel(eta=eta, recovery_basis=RecoveryBasis.BOND_COMPONENT)
+    )
     assert face.price(afv.BOND, afv.MARKET_TF).price == bond.price(afv.BOND, afv.MARKET_TF).price
 
 
@@ -96,9 +98,11 @@ def test_value_increases_with_recovery_afv_figure_4(basis: RecoveryBasis) -> Non
 
 def test_bond_component_recovery_exceeds_face_recovery_here() -> None:
     """With R > 0, B (coupons and put included) exceeds F on this contract."""
-    kw = {"eta": 1.0, "recovery": 0.5, "hazard": 0.02}
-    face = HazardPDEPricer(300, 300, model=HazardModel(**kw))
-    bond = HazardPDEPricer(300, 300, model=HazardModel(**kw, recovery_basis="bond_component"))
+    face_model = HazardModel(eta=1.0, recovery=0.5, hazard=0.02)
+    face = HazardPDEPricer(300, 300, model=face_model)
+    bond = HazardPDEPricer(
+        300, 300, model=dataclasses.replace(face_model, recovery_basis=RecoveryBasis.BOND_COMPONENT)
+    )
     v_face = face.price(afv.BOND, afv.MARKET_TF).price
     res = bond.price(afv.BOND, afv.MARKET_TF)
     assert res.price > v_face

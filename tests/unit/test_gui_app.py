@@ -83,9 +83,11 @@ def test_hedging_tab(app: PricerApp) -> None:
     sections = [app.hedge_tree.item(i, "text") for i in app.hedge_tree.get_children()]
     assert "Attribution (mean per path)" in sections
     assert "break-even vol" in app.hedge_info.cget("text")
+    assert app.hedge_win is not None
     app.hedge_win.destroy()  # closed by the user: the next simulation opens it again
     app._on_hedge()
     pump(app)
+    assert app.hedge_win is not None
     assert app.hedge_win.winfo_exists()
     assert app.tabs.index("current") == len(app.tabs.tabs()) - 1
 
