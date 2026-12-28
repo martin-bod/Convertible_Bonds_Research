@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- Monte Carlo control variate (`MonteCarloPricer(control_variate=True)`, the
+  default): the conversion shares stopped at the bond's exercise time have a known
+  mean, κS0. The regressions fit the time value against them and the price is
+  corrected with them. On ASTS 1.625% 2034 (σ = 99%) the price over seeds goes from
+  78.9 ± 1.5 to 80.44 ± 0.06 at 20,000 paths (hazard PDE 81.1). The Delta goes from
+  ± 0.32 to ± 0.01 and the Vega from ± 0.15 to ± 0.006, at the same cost. Theory
+  note 14.
+- GUI: the Monte Carlo Gamma is labelled as noise, not usable, in the Greeks summary.
 - GitHub workflow *Snapshots* (`.github/workflows/snapshots.yml`): every Friday at
   21:00 UTC, and on demand, it runs `scripts/refresh_snapshots.py` and commits the
   new `data/market/` files, so cb-watch's evening brief prices from fresh data. A

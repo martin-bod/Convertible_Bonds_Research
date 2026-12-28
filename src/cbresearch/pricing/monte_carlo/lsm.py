@@ -60,6 +60,30 @@ on the same paths lets the exercise rule see the future and biases the price up
 the holder exercises a little too early (low bias) and the issuer calls a little
 off the boundary (high bias), about 0.1–0.2 per 100 at 100,000 paths.
 
+Control variate
+---------------
+On a long, very volatile bond the values have a heavy right tail: a few paths
+where the share explodes before the call protection ends set the mean. The
+conversion shares stopped at the bond's exercise time ``τ``,
+
+.. math::
+
+    Z = D_τ κ_τ S_τ + \sum_{t < τ} D_t κ_t S_t \bigl(1 - e^{-(p(1-η)+q)h}\bigr)
+        + \sum_{t_i < τ} D_{t_i} κ\,d_i ,
+
+(``D`` the discount at ``r + p``, ``d_i`` the discrete dividends, which drop out
+under full protection since then ``κS`` does not move), is a martingale stopped
+at a stopping time: ``E[Z] = κ S_0`` exactly, in the discrete scheme as well, and
+from any node ``E[Z | t_k] = κ_k S_k``. It is used twice (``control_variate``):
+
+* in the regressions, which fit the time value ``Y − Z`` and add ``κS_k`` back:
+  at high parity ``Y ≈ Z``, so the fit no longer chases the tail paths;
+* in the price, ``Ȳ − β(Z̄ − κS_0)`` with ``β = cov(Y, Z)/var(Z)``.
+
+On ASTS 1.625% 2034 (σ = 99%, 7.5 years, instantaneous triggers) the price over
+six seeds went from 78.9 ± 1.5 to 80.44 ± 0.06 at 20,000 paths (hazard PDE 81.1),
+and the reported standard error from 0.4–0.9 to under 0.1, at the same cost.
+
 What the lattice and PDE pricers cannot do
 ------------------------------------------
 * ``soft_call_days=(20, 30)``: the issuer may call only if the share closed at or
@@ -166,6 +190,10 @@ class _Paths:
     coco_path: bool
     variances: FloatArray | None = None
     """Heston variance ``max(v, 0)`` at the decision nodes (``None`` without Heston)."""
+    share_flows: FloatArray | None = None
+    """Control variate: flows of the conversion shares ``κS`` over ``(t_k, t_k+1]``
+    valued at ``t_k``, plus the dividend they receive at ``t_k`` (``None`` without
+    the control)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -194,6 +222,9 @@ class MonteCarloPricer:
         Fit the regressions on a separate set of paths (seed ``seed + 1``) and value
         on the main set, which removes the upward foresight bias of in-sample
         regressions (twice the time).
+    control_variate
+        Correct the price with the share stopped at the bond's exercise time, whose
+        mean is known (``S0``): see *Control variate* in the module docstring.
     """
 
     n_paths: int = 20_000
@@ -205,6 +236,7 @@ class MonteCarloPricer:
     coco_days: DayCount | None = (20, 30)
     adjust_conversion_ratio: bool = False
     independent_paths: bool = True
+    control_variate: bool = True
 
     def __post_init__(self) -> None:
         require_int_at_least("n_paths", self.n_paths, 2)
@@ -227,8 +259,8 @@ class MonteCarloPricer:
         if self.independent_paths:
             return self._value(bond, market, self.fit_rule(bond, market), frozen=False)
         paths = self._simulate(bond, market, self.seed)
-        values, _ = self._backward(bond, paths, None)
-        return self._result(bond, market, values, paths, frozen=False)
+        values, control, _ = self._backward(bond, paths, None)
+        return self._result(bond, market, values, control, paths.terms.n_steps, frozen=False)
 
     def fit_rule(self, bond: ConvertibleBond, market: MarketData) -> list["_Fit"]:
         """Fit the exercise rule: the regressions of every decision node.
@@ -237,7 +269,7 @@ class MonteCarloPricer:
         else in-sample on the valuation paths.
         """
         seed = self.seed + 1 if self.independent_paths else self.seed
-        _, fits = self._backward(bond, self._simulate(bond, market, seed), None)
+        _, _, fits = self._backward(bond, self._simulate(bond, market, seed), None)
         return fits
 
     def with_frozen_rule(self, bond: ConvertibleBond, market: MarketData) -> "FrozenRulePricer":
@@ -258,23 +290,39 @@ class MonteCarloPricer:
     ) -> PricingResult:
         """Value the main paths (seed ``seed``) with a given exercise rule."""
         paths = self._simulate(bond, market, self.seed)
-        values, _ = self._backward(bond, paths, fits)
-        return self._result(bond, market, values, paths, frozen=frozen)
+        values, control, _ = self._backward(bond, paths, fits)
+        return self._result(bond, market, values, control, paths.terms.n_steps, frozen=frozen)
 
     def _result(
         self,
         bond: ConvertibleBond,
         market: MarketData,
         values: FloatArray,
-        paths: "_Paths",
+        control: FloatArray | None,
+        n_exercise_dates: int,
         *,
         frozen: bool,
     ) -> PricingResult:
-        info = {"n_exercise_dates": paths.terms.n_steps}
         half = self.n_paths // 2
         pairs = 0.5 * (values[:half] + values[half:])
+        raw_price = float(pairs.mean())
+        raw_stderr = float(pairs.std(ddof=1) / math.sqrt(half))
+        beta = 0.0
+        if control is not None:
+            cpairs = 0.5 * (control[:half] + control[half:])
+            var = float(cpairs.var(ddof=1))
+            if var > 0.0:
+                beta = float(np.cov(pairs, cpairs, ddof=1)[0, 1] / var)
+                pairs = pairs - beta * (cpairs - bond.conversion_ratio * market.spot)
         price = float(pairs.mean())
         stderr = float(pairs.std(ddof=1) / math.sqrt(half))
+        cv_info: dict[str, object] = {"control_variate": control is not None}
+        if control is not None:
+            cv_info |= {
+                "cv_beta": beta,
+                "price_without_cv": raw_price,
+                "stderr_without_cv": raw_stderr,
+            }
         return PricingResult(
             price=price,
             model=self.name,
@@ -291,7 +339,8 @@ class MonteCarloPricer:
                 "independent_paths": self.independent_paths,
                 "heston": market.heston is not None,
                 "frozen_rule": frozen,
-                **info,
+                "n_exercise_dates": n_exercise_dates,
+                **cv_info,
             },
         )
 
@@ -354,6 +403,8 @@ class MonteCarloPricer:
             np.zeros((N + 1, n)) if soft_path else np.broadcast_to(np.float64(0.0), (N + 1, n))
         )
         coco_flag = np.ones((N + 1, n), dtype=bool)
+        share_flows = np.zeros((N, n)) if self.control_variate else None
+        drop = np.zeros(n)  # dividend paid at the current node (control variate)
         v = np.full(n, hes.v0) if hes is not None else None
         variances = np.empty((N + 1, n)) if hes is not None else None
 
@@ -401,6 +452,7 @@ class MonteCarloPricer:
             r, p0 = float(rates[k]), float(hazards[k])
             df = np.ones(n)
             flows = np.zeros(n)
+            sflows = drop
             for j in range(m_sub):
                 t = t0 + j * h
                 p = m.hazard_rate(S, bond, market, p0)
@@ -413,6 +465,9 @@ class MonteCarloPricer:
                     )
                     payoff = np.maximum(np.where(conv_ok, kappa * S * (1.0 - eta), 0.0), rec * F)
                     flows += df * p * payoff * h
+                if share_flows is not None:
+                    # E[e^{-(r+p)h} S'] = S e^{-(p(1-η)+q)h}: the rest is paid out
+                    sflows = sflows + df * kappa * S * -np.expm1(-(p * (1.0 - eta) + q) * h)
                 df *= np.exp(-(r + p) * h)
                 half = n // 2
                 z = rng.standard_normal(half)
@@ -438,13 +493,18 @@ class MonteCarloPricer:
             disc[k] = df
             if defaults:
                 dflt[k] = flows
+            if share_flows is not None:
+                share_flows[k] = sflows
             record(k + 1)
             # ex-dividend at t1: decisions above see the cum-dividend share
             d = float(divs[k + 1])
+            drop = np.zeros(n)
             if d > 0.0:
                 ex = np.maximum(S - d, 1e-12 * S)
                 if self.adjust_conversion_ratio:
-                    kappa = kappa * S / ex
+                    kappa = kappa * S / ex  # κS unchanged: the dividend buys shares
+                else:
+                    drop = kappa * (S - ex)
                 S = ex
 
         return _Paths(
@@ -459,22 +519,31 @@ class MonteCarloPricer:
             soft_path,
             coco_path,
             variances,
+            share_flows,
         )
 
     def _backward(
         self, bond: ConvertibleBond, paths: "_Paths", fits: list["_Fit"] | None
-    ) -> tuple[FloatArray, list["_Fit"]]:
-        """Backward induction; fits the regressions unless ``fits`` is given."""
+    ) -> tuple[FloatArray, FloatArray | None, list["_Fit"]]:
+        """Backward induction; fits the regressions unless ``fits`` is given.
+
+        Returns the path values, the control variate (the share stopped at the
+        bond's exercise time, ``None`` without the control) and the fits.
+        """
         terms = paths.terms
         N = terms.n_steps
         n = paths.spots.shape[1]
         state = (paths.spots, paths.kappas, paths.call_ok, paths.coco_flag)
         redeem = bond.redemption_amount + float(terms.coupon[N])
         Y = np.full(n, redeem)
-        Y = self._exercise(bond, terms, N, Y, Y.copy(), *(a[N] for a in state))
+        Y, _ = self._exercise(bond, terms, N, Y, Y.copy(), *(a[N] for a in state))
+        flows = paths.share_flows
+        Z = paths.kappas[N] * paths.spots[N] if flows is not None else None
         new_fits: list[_Fit] = []
         for k in range(N - 1, -1, -1):
             Y = paths.disc[k] * Y + paths.dflt[k]
+            if Z is not None and flows is not None:
+                Z = paths.disc[k] * Z + flows[k]
             x = paths.kappas[k] * paths.spots[k] / bond.face
             extra: list[FloatArray] = []
             if paths.soft_path:
@@ -483,17 +552,24 @@ class MonteCarloPricer:
                 extra.append(paths.coco_flag[k].astype(np.float64))
             if paths.variances is not None:
                 extra.append(paths.variances[k])
+            # with the control, regress the time value Y - Z: E[Z | t_k] = κS_k exactly
+            # (the conversion shares stopped at the bond's exercise time), so κS_k is
+            # added back
+            shares = paths.kappas[k] * paths.spots[k]
+            target = Y - Z if Z is not None else Y
             if fits is not None:
                 fit = fits[N - 1 - k]
             elif k == 0 or np.ptp(x) < 1e-12:
-                fit = _Fit((), np.array([float(Y.mean())]))
+                fit = _Fit((), np.array([float(target.mean())]))
             else:
-                fit = _Fit.estimate(Y, x, extra)
+                fit = _Fit.estimate(target, x, extra)
             new_fits.append(fit)
-            cont = fit.predict(x, extra)
-            Y = self._exercise(bond, terms, k, Y, cont, *(a[k] for a in state))
+            cont = fit.predict(x, extra) + (shares if Z is not None else 0.0)
+            Y, stopped = self._exercise(bond, terms, k, Y, cont, *(a[k] for a in state))
+            if Z is not None:
+                Z = np.where(stopped, shares, Z)
             Y = Y + float(terms.coupon[k])
-        return Y, new_fits
+        return Y, Z, new_fits
 
     def _exercise(
         self,
@@ -506,8 +582,11 @@ class MonteCarloPricer:
         kappa: FloatArray,
         call_ok: BoolArray,
         coco_ok: BoolArray,
-    ) -> FloatArray:
-        """Apply call, put and conversion at node ``k`` given the continuation estimate."""
+    ) -> tuple[FloatArray, BoolArray]:
+        """Apply call, put and conversion at node ``k`` given the continuation estimate.
+
+        Returns the values and the paths stopped at ``k`` (called, put or converted).
+        """
         t = float(terms.times[k])
         cash = conversion_cash(bond, terms, k)
         can_convert = bool(terms.can_convert[k])
@@ -543,7 +622,7 @@ class MonteCarloPricer:
             choice |= better
         choice &= ~decided
         out = np.where(choice, value, out)
-        return out
+        return out, decided | choice
 
 
 @dataclass(frozen=True, slots=True)

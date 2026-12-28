@@ -9,6 +9,7 @@ from cbresearch.core import ValidationError
 from cbresearch.gui.service import (
     DELTA_PERCENT_TITLE,
     GREEKS_INFO,
+    MC_GAMMA_NOTE,
     PRESETS,
     ContractInputs,
     MarketInputs,
@@ -112,6 +113,8 @@ def test_greek_rows_and_profile() -> None:
     assert names[1] == DELTA_PERCENT_TITLE
     kappa = ex.COUPON_EUROPEAN.conversion_ratio
     assert rows[1][1] == f"{g.delta / kappa:.2%}"
+    noisy = greek_rows(g, ex.COUPON_EUROPEAN, ex.MARKET, noisy_gamma=True)
+    assert {r[0] for r in noisy if r[2] == MC_GAMMA_NOTE} == {"Gamma", "Gamma 1%"}
     spots = profile_spots(100.0, 5)
     assert spots[0] == pytest.approx(50.0)
     assert spots[-1] == pytest.approx(160.0)

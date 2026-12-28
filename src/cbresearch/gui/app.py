@@ -753,7 +753,8 @@ class PricerApp:
         self.engine_label.configure(
             text=f"{v.spec.model.value} — engine: {ENGINE[v.spec.model]}, at S = {v.market.spot:g}"
         )
-        for name, val, unit in greek_rows(g, v.bond, v.market):
+        noisy = v.spec.model is Model.MONTE_CARLO
+        for name, val, unit in greek_rows(g, v.bond, v.market, noisy_gamma=noisy):
             self.summary.insert("", "end", values=(name, val, unit))
         for info in GREEKS_INFO:
             big, _, _ = self.greek_tabs[info.key]

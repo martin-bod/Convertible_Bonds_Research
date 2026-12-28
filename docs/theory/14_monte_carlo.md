@@ -62,6 +62,50 @@ At each decision node $t_k$, going backward:
   American bond came out 1.9 below its European value, when with $q = 0$ they are
   equal. The hinges remove most of that error.
 
+### Control variate
+
+On a long, very volatile bond the path values have a heavy right tail: the mean is
+set by the few paths where the share explodes before the call protection ends. Two
+symptoms on ASTS 1.625% 2034 ($\sigma = 99\%$, 7.5 years): the standard error grew
+from 0.39 to 0.77 between 20,000 and 80,000 paths, and the price moved by 1.5 from
+one seed to the next, at 20,000 as at 80,000 paths. More paths did not help.
+The regressions were chasing those tail paths: they underestimated the continuation
+at high parity and the holder converted too early.
+
+The conversion shares stopped at the bond's exercise time $\tau$,
+
+$$
+Z = D_\tau \kappa_\tau S_\tau
+  + \sum_{t<\tau} D_t \kappa_t S_t \bigl(1 - e^{-(p(1-\eta)+q)h}\bigr)
+  + \sum_{t_i<\tau} D_{t_i} \kappa\, d_i ,
+$$
+
+with $D$ the discount at $r + p$ and $d_i$ the discrete dividends, form a
+martingale stopped at a stopping time. Under the hedge model the share
+earns $r + p\eta - q$ and is discounted at $r + p$, so it pays out
+$p(1-\eta) + q$: the default payment and the dividend yield. Hence
+$E[Z] = \kappa S_0$ exactly, in the discrete scheme too, and from any node
+$E[Z \mid t_k] = \kappa_k S_k$. Under full dividend protection $\kappa S$ does not
+move on the ex-dates, so the $d_i$ term drops. $Z$ is used twice:
+
+- **In the regressions.** The fit targets the time value $Y - Z$, then $\kappa S_k$ is
+  added back. At high parity $Y \approx Z$, so the tail paths no longer drive the fit.
+- **In the price.** $\bar Y - \beta(\bar Z - \kappa S_0)$, with
+  $\beta = \operatorname{cov}(Y, Z)/\operatorname{var}(Z)$, estimated on the
+  antithetic pairs.
+
+ASTS, six seeds, instantaneous triggers (hazard PDE: 81.08):
+
+| | 20,000 paths | 80,000 paths |
+|---|---|---|
+| Without control | 78.91 ± 1.55 | 79.52 ± 1.38 |
+| With control | 80.44 ± 0.06 | 80.50 ± 0.05 |
+
+(mean ± standard deviation over seeds). The reported standard error drops from
+0.4–0.9 to under 0.1, at the same cost. The control is on by default
+(`control_variate=True`); the diagnostics keep `price_without_cv`,
+`stderr_without_cv` and `cv_beta`.
+
 **Accuracy** against the TF PDE (no credit, $\sigma = 25\%$, $r = 4\%$, $T = 5$):
 
 | Contract | 20,000 paths | 100,000 paths |
@@ -114,10 +158,19 @@ paths, 2% spot bump:
 | Minimum-variance Delta / κ, Heston | 2.8 pts | 1.0 pt |
 | Vega √θ, Heston | 0.036 | 0.007 |
 
+On ASTS 1.625% 2034 (σ = 99%, four seeds, 20,000 paths, frozen rule, hazard PDE
+in brackets), the control variate makes the Delta and the Vega usable:
+
+| | Without control | With control |
+|---|---|---|
+| Delta (PDE 1.004) | 0.931 ± 0.324 | 0.969 ± 0.010 |
+| Vega (PDE 0.185) | 0.152 ± 0.147 | 0.166 ± 0.006 |
+| Gamma (PDE 0.0067) | 0.177 ± 0.984 | 0.033 ± 0.036 |
+
 What remains comes from paths whose decision flips with the bump: their value jumps
 between the realised value and the conversion value, a discontinuity that only more
 paths reduce. **Gamma is not usable**: its standard deviation over seeds exceeds
-its value. Read the Delta to about ±1 point of the conversion shares at 20,000
+its value, with or without the control. The GUI says so next to it. Read the Delta to about ±1 point of the conversion shares at 20,000
 paths.
 
 ## Tests

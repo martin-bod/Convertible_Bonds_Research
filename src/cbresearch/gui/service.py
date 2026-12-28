@@ -465,15 +465,26 @@ def delta_percent(delta: float, bond: ConvertibleBond) -> float:
 DELTA_PERCENT_TITLE = "Delta % (Δ/κ, hedge ratio)"
 
 
-def greek_rows(g: Greeks, bond: ConvertibleBond, market: MarketData) -> list[tuple[str, str, str]]:
-    """Summary rows ``(name, value, unit)``; Delta % follows Delta, Gamma 1% comes last."""
+MC_GAMMA_NOTE = "Monte Carlo noise, not usable (std over seeds > value)"
+"""Unit text of the Monte Carlo Gamma (theory note 14, *Greeks in the GUI*)."""
+
+
+def greek_rows(
+    g: Greeks, bond: ConvertibleBond, market: MarketData, *, noisy_gamma: bool = False
+) -> list[tuple[str, str, str]]:
+    """Summary rows ``(name, value, unit)``; Delta % follows Delta, Gamma 1% comes last.
+
+    ``noisy_gamma`` (Monte Carlo) replaces the Gamma units with :data:`MC_GAMMA_NOTE`.
+    """
     rows = []
     for i in GREEKS_INFO:
-        rows.append((i.title, f"{getattr(g, i.key):.6f}", i.unit))
+        unit = MC_GAMMA_NOTE if noisy_gamma and i.key == "gamma" else i.unit
+        rows.append((i.title, f"{getattr(g, i.key):.6f}", unit))
         if i.key == "delta":
             pct = delta_percent(g.delta, bond)
             rows.append((DELTA_PERCENT_TITLE, f"{pct:.2%}", "of the conversion shares"))
-    rows.append(("Gamma 1%", f"{g.gamma * market.spot * 0.01:.6f}", "change in Delta for +1% in S"))
+    gamma_unit = MC_GAMMA_NOTE if noisy_gamma else "change in Delta for +1% in S"
+    rows.append(("Gamma 1%", f"{g.gamma * market.spot * 0.01:.6f}", gamma_unit))
     if g.heston is not None:
         h = g.heston
         pct = delta_percent(h.delta_mv, bond)

@@ -1,5 +1,6 @@
 """Least-squares Monte Carlo: agreement with the PDEs and the path-dependent clauses."""
 
+import math
 from dataclasses import replace
 from datetime import date
 
@@ -149,3 +150,17 @@ def test_frozen_exercise_rule() -> None:
     rolled = bond.rolled(1.0 / 365.0)
     assert frozen.price(rolled, market).price == mc.price(rolled, market).price
     assert frozen.name == mc.name
+
+
+def test_control_variate_has_the_known_mean_and_cuts_the_error() -> None:
+    """The stopped conversion shares average κS0, and the control lowers the error."""
+    bond = ex.CALLABLE_PUTABLE
+    plain = replace(MC, control_variate=False).price(bond, M0)  # type: ignore[arg-type]
+    cv = MC.price(bond, M0)  # type: ignore[arg-type]
+    d = cv.diagnostics
+    assert d["control_variate"]
+    assert not plain.diagnostics["control_variate"]
+    assert d["stderr"] < 0.8 * plain.diagnostics["stderr"]  # 0.13 against 0.20
+    assert d["stderr"] < d["stderr_without_cv"]
+    tol = 4.0 * math.hypot(d["stderr"], plain.diagnostics["stderr"]) + 0.35
+    assert cv.price == pytest.approx(plain.price, abs=tol)
