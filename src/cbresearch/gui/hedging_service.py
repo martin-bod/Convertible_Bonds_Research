@@ -13,6 +13,12 @@ hedger's risk-neutral drift) and an implied volatility shock of ``vol_shock`` at
 shocked volatility (vega P&L), and the realised volatility may switch to
 ``realised_vol_after``.
 
+Heston world (``heston_world``): the share paths follow the Heston parameters of the
+market (the *Heston* volatility choice), so the realised volatility is stochastic
+and correlated with the share, while the bond stays marked and hedged on the
+flat-volatility surface. It measures what a desk hedging at a fixed volatility
+loses when the volatility is stochastic, not a Heston Delta.
+
 The value surface comes from the hedge-model PDE for the *Hedge model PDE* and
 *Monte Carlo* models (same default assumptions), and from the TF PDE for every
 other model.
@@ -100,6 +106,9 @@ class HedgeInputs:
         Date of the shock in years (``None``: half the horizon).
     realised_vol_after
         Realised volatility after ``shock_time`` (``None``: ``realised_vol`` throughout).
+    heston_world
+        Simulate the share with the market's Heston parameters instead of
+        ``realised_vol`` (see the module docstring).
     """
 
     realised_vol: float
@@ -116,6 +125,7 @@ class HedgeInputs:
     vol_shock: float = 0.0
     shock_time: float | None = None
     realised_vol_after: float | None = None
+    heston_world: bool = False
 
     def __post_init__(self) -> None:
         if not self.realised_vol > 0.0:
@@ -131,6 +141,8 @@ class HedgeInputs:
             raise ValidationError("the shock date must be > 0")
         if self.realised_vol_after is not None and not self.realised_vol_after > 0.0:
             raise ValidationError("realised volatility after the shock must be > 0")
+        if self.heston_world and self.realised_vol_after is not None:
+            raise ValidationError("the Heston world sets the realised vol: leave 'after' blank")
 
     @property
     def has_scenario_shock(self) -> bool:
@@ -198,6 +210,13 @@ def simulate_hedge(
         default = DefaultScenario.from_model(spec.hazard_model(), bond, market)
         if default.hazard == 0.0:
             default = None
+    heston = None
+    if inputs.heston_world:
+        heston = market.heston
+        if heston is None:
+            raise ValidationError(
+                "the Heston world needs Heston parameters: choose the Heston volatility"
+            )
     n_paths = inputs.n_paths + inputs.n_paths % 2
     drift = risk_neutral_drift(market) if inputs.drift is None else inputs.drift
     paths = simulate_paths(
@@ -209,6 +228,7 @@ def simulate_hedge(
         seed=inputs.seed,
         default=default,
         dividends=market.dividends if len(market.dividends) else None,
+        heston=heston,
     )
     result = delta_hedge(
         surface,
@@ -249,6 +269,18 @@ def simulate_hedge(
             )
     elif inputs.has_scenario_shock:
         scenario.append(("Shock", f"none: date {shock_t:.2f} y not before the horizon"))
+    if heston is not None:
+        rv = paths.realised_vols()
+        scenario += [
+            ("Realised vol", "Heston (stochastic), bond hedged at the flat pricing vol"),
+            ("√v0 / √θ", f"{heston.v0**0.5:.2%} / {heston.theta**0.5:.2%}"),
+            ("κ / ξ / ρ", f"{heston.kappa:.2f} / {heston.xi:.2f} / {heston.rho:+.2f}"),
+            (
+                "Realised vol over paths: 5% / median / 95%",
+                " / ".join(f"{x:.2%}" for x in np.quantile(rv, [0.05, 0.5, 0.95])),
+            ),
+        ]
+    realised = "Heston" if heston is not None else f"{inputs.realised_vol:.2%}"
     rows: list[tuple[str, list[tuple[str, str]]]] = [
         (
             "Set-up",
@@ -258,7 +290,7 @@ def simulate_hedge(
                 ("Purchase price (dirty)", f"{result.purchase_price:.4f}"),
                 (
                     "Pricing vol / realised vol",
-                    f"{market.volatility:.2%} / {inputs.realised_vol:.2%}",
+                    f"{market.volatility:.2%} / {realised}",
                 ),
                 (
                     "Share drift",

@@ -6,6 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- Hedging tab: **Heston world**. The share paths follow the calibrated Heston model
+  (`simulate_paths(..., heston=)`, full truncation Euler, variances kept in
+  `SpotPaths.variances`), while the bond stays marked and hedged at the flat pricing
+  vol (`HedgeInputs.heston_world`). The report gives the Heston parameters and the
+  spread of the realised vol over the paths. The P&L dispersion of the flat-vol Delta
+  hedge goes from 0.19 to 1.28 on BABA 0% 2032 (×1.7 on AMZN, ×2.6 on MSTR). Theory
+  note 10.
 - Monte Carlo control variate (`MonteCarloPricer(control_variate=True)`, the
   default): the conversion shares stopped at the bond's exercise time have a known
   mean, κS0. The regressions fit the time value against them and the price is

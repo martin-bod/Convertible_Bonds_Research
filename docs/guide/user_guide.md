@@ -296,6 +296,7 @@ horizon (capped at maturity):
 | Funding spread | Paid over r on the bond financing | 0 |
 | Purchase price | Dirty price paid | CB Pricer Arb: market price + accrued if typed; else the model price |
 | Simulate defaults | Poisson defaults of the hedge model (hedge-model PDE and Monte Carlo only) | off |
+| Heston world | The share follows the calibrated Heston model, so the realised vol is stochastic; the bond is still marked and hedged at the flat pricing vol. Needs the *Heston* volatility choice; *Realised vol* is then not used | off |
 | Share drift | Expected return of the share, a view on it (% per year) | blank: risk-neutral r − q − b |
 | Implied vol shock | Change of the implied vol at the shock date, in vol points (−5: 5 points lower) | 0 |
 | Shock date | When the shock happens, in years | blank: half the horizon |
@@ -320,6 +321,11 @@ How to read it:
   the mark is the *vega* line. With *Realised vol after* equal to the shocked vol, the
   mean P&L is about that vega line; leave it blank to see a re-marking that the share
   does not justify bleed back through theta and gamma;
+- Heston world: the realised vol is random and moves against the share (ρ < 0); the
+  *Volatility scenario* table gives the Heston parameters and the 5% / median / 95%
+  realised vol over the paths. Compare the P&L dispersion with the flat world: the
+  extra spread is the cost of hedging a stochastic vol with a flat-vol Delta (theory
+  note 10);
 - share drift: the delta hedge removes the first-order effect, so the mean P&L barely
   moves; the drift changes where the share ends (book value band, exits: a rising share
   converts or is called sooner).

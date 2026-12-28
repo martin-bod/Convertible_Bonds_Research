@@ -384,10 +384,11 @@ class PricerApp:
         side_col.grid(row=0, column=3, sticky="nw")
         self._combo(side_col, 0, "hedge_rebalancing", "Rebalancing", list(REBALANCING))
         self._check(side_col, 1, "hedge_default", "Simulate defaults\n(hedge model, MC)", None)
+        self._check(side_col, 2, "hedge_heston", "Heston world\n(Heston volatility)", None)
         self.hedge_btn = ttk.Button(
             side_col, text="Simulate hedge", command=self._on_hedge, state="disabled"
         )
-        self.hedge_btn.grid(row=2, column=0, columnspan=3, sticky="ew", pady=(6, 0), ipady=2)
+        self.hedge_btn.grid(row=3, column=0, columnspan=3, sticky="ew", pady=(6, 0), ipady=2)
         for key, val in (
             ("hedge_horizon", "1"),
             ("hedge_paths", "2000"),
@@ -654,6 +655,7 @@ class PricerApp:
             vol_shock=self._read(f["hedge_shock"], optional=True) or 0.0,
             shock_time=self._read(f["hedge_shock_t"], optional=True),
             realised_vol_after=self._read(f["hedge_vol_after"], optional=True),
+            heston_world=self.flags["hedge_heston"].get(),
         )
 
     def _on_hedge(self) -> None:

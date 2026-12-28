@@ -63,6 +63,38 @@ implied level after the shock, the expected P&L is this vega jump, accrued at $r
 the horizon (test below). A shock with an unchanged realised vol, by contrast, turns
 into a gamma-versus-theta loss (or gain) over the remaining life.
 
+### Heston world
+
+`simulate_paths(..., heston=HestonParameters)` makes the realised volatility
+stochastic: the variance follows $dv = \kappa(\theta - v)\,dt + \xi\sqrt{v}\,dW_v$
+with $d\langle W, W_v\rangle = \rho\,dt$, in full truncation Euler as in the Monte
+Carlo pricer (note 18), and each share step uses $\sqrt{v^+}$ of the start of the
+step. The bond stays marked and hedged on the flat-volatility surface. The study
+measures what a desk that hedges at one implied volatility loses when the realised
+volatility is stochastic and moves against the share ($\rho < 0$). It does not give
+a Heston Delta. The marks would need $V(t, S, v)$, which neither a 1-D PDE nor a
+Monte Carlo price on every path and date provides. A PDE solved at the Heston
+effective volatility $\sqrt{\theta + (v - \theta)(1 - e^{-\kappa\tau})/(\kappa\tau)}$
+misses the Monte Carlo Heston price by 0.6 to 3.5 points on the library bonds
+(AMZN, BABA, MSTR). The smile matters too much for one effective volatility.
+
+GUI: *Heston world* in the Hedging tab, with the *Heston* volatility choice.
+Library bonds, snapshot of 2026-12-21, hedge-model PDE surface, 1 year, daily
+rebalancing, 4,000 paths, no default:
+
+| Bond | P&L std, flat world | P&L std, Heston world | Realised vol 5% / median / 95% |
+|---|---|---|---|
+| AMZN 0.75% 2030 | 0.29 | 0.49 | 35 / 40 / 47% |
+| BABA 0% 2032 | 0.19 | 1.28 | 30 / 51 / 74% |
+| MSTR 0% 2030 | 0.38 | 1.00 | 68 / 105 / 148% |
+
+The flat world uses the pricing volatility as the realised one. The mean P&L is
+positive in both worlds because the surviving paths earn the credit spread without
+any default. It is higher in the Heston world because the median realised
+volatility is above the pricing volatility ($\sqrt{v_0}$ above it). The gamma
+P&L is then paid on a random volatility, so the dispersion grows with $\xi$:
+×1.7 on AMZN ($\xi = 0.12$), ×7 on BABA ($\xi = 0.47$).
+
 ## The book
 
 At $t = 0$: buy one bond at the purchase price $P_0$, short $h\Delta_0$ shares
@@ -235,7 +267,8 @@ $\alpha = -1.5$, same paths as above:
   not remove either.
 * Rates and spread stay constant along a path, so the credit P&L of a real book is
   absent; the implied volatility moves only through the single deterministic shock
-  (no stochastic implied vol, no vega hedge).
+  (no stochastic implied vol, no vega hedge). The Heston world makes the *realised*
+  volatility stochastic, but the marks and the Delta stay at the flat pricing vol.
 * Exercise is checked on the hedge dates only, with the rights of the next PDE
   node; soft-call path conditions (20 of 30 days) are not modelled.
 * Default recovery on the face only (no bond-component recovery in the scenario).

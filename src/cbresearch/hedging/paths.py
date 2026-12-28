@@ -15,6 +15,10 @@ default probability over a step is ``1 − exp(−p(S_{k−1})Δt)``, with defau
 the end of the step.
 
 The realised volatility ``σ`` may change from step to step (a volatility regime).
+With Heston parameters (``heston``) it is stochastic instead: the variance follows
+``dv = κ(θ − v)dt + ξ√v dW_v``, ``d⟨W, W_v⟩ = ρ dt``, simulated with full truncation
+Euler as in the Monte Carlo pricer (``v⁺ = max(v, 0)`` in the drift, the diffusion
+and the share step), the share step using ``√v⁺`` of the start of the step.
 
 Discrete cash dividends (``dividends``) drop the share by their amount at the end of
 the step that contains their ex-date (floored just above 0); ``drift`` then excludes
@@ -31,6 +35,7 @@ from cbresearch.core.types import FloatArray, IntArray
 from cbresearch.core.validation import require_int_at_least, require_non_negative, require_positive
 from cbresearch.instruments.convertible import ConvertibleBond
 from cbresearch.market.dividends import DividendSchedule
+from cbresearch.market.heston import HestonParameters
 from cbresearch.market.market_data import MarketData
 from cbresearch.pricing.credit.default_model import HazardModel, RecoveryBasis
 
@@ -95,13 +100,21 @@ class SpotPaths:
     ``spots[i, k]`` is the share price of path ``i`` at ``times[k]``, before default.
     ``default_index[i]`` is the step at whose end path ``i`` defaults (−1: no default),
     and ``post_default_spot[i]`` the share price just after default (NaN without one).
-    Spots after the default step are not used.
+    Spots after the default step are not used. ``variances[i, k]`` is the Heston
+    variance ``max(v, 0)`` of path ``i`` at ``times[k]`` (``None`` without Heston).
     """
 
     times: FloatArray
     spots: FloatArray
     default_index: IntArray
     post_default_spot: FloatArray
+    variances: FloatArray | None = None
+
+    def realised_vols(self) -> FloatArray:
+        """Realised volatility of each path: root mean square of its log returns."""
+        r = np.diff(np.log(self.spots), axis=1)
+        out: FloatArray = np.sqrt(np.sum(r**2, axis=1) / self.horizon)
+        return out
 
     @property
     def n_paths(self) -> int:
@@ -157,6 +170,7 @@ def simulate_paths(
     default: DefaultScenario | None = None,
     antithetic: bool = True,
     dividends: DividendSchedule | None = None,
+    heston: HestonParameters | None = None,
 ) -> SpotPaths:
     """Simulate ``n_paths`` share price paths on ``times`` (see the module docstring).
 
@@ -164,6 +178,7 @@ def simulate_paths(
     the implied volatility used to price and hedge; like ``drift`` it is a number or
     one value per step (a volatility regime change, :func:`risk_neutral_drifts`). With
     ``antithetic`` the normal draws come in ``±Z`` pairs (``n_paths`` must then be even).
+    With ``heston`` the volatility is stochastic and ``volatility`` is not used.
     """
     require_positive("spot", spot)
     require_int_at_least("n_paths", n_paths, 1)
@@ -180,6 +195,12 @@ def simulate_paths(
     if antithetic:
         z = np.concatenate((z, -z))
     u = rng.random((n_paths, n_steps)) if default is not None else None
+    zv = None
+    if heston is not None:
+        zp = rng.standard_normal((half, n_steps))
+        if antithetic:
+            zp = np.concatenate((zp, -zp))
+        zv = heston.rho * z + math.sqrt(1.0 - heston.rho**2) * zp
 
     dt = np.diff(t)
     drifts = np.broadcast_to(np.asarray(drift, dtype=np.float64), (n_steps,))
@@ -191,13 +212,26 @@ def simulate_paths(
     default_index = np.full(n_paths, -1, dtype=np.int64)
     post = np.full(n_paths, np.nan)
     alive = np.ones(n_paths, dtype=bool)
+    variances = None
+    var = np.zeros(n_paths)
+    if heston is not None:
+        variances = np.empty((n_paths, n_steps + 1))
+        var = np.full(n_paths, heston.v0)
+        variances[:, 0] = var
     for k in range(n_steps):
         s = spots[:, k]
         p = default.intensity(s) if default is not None else np.zeros(n_paths)
         eta = default.eta if default is not None else 0.0
         mu = drifts[k] + p * eta
-        vol = vols[k]
+        vol: float | FloatArray = vols[k]
+        if heston is not None and zv is not None:
+            vp = np.maximum(var, 0.0)
+            vol = np.sqrt(vp)
+            var = var + heston.kappa * (heston.theta - vp) * dt[k]
+            var = var + heston.xi * np.sqrt(vp * dt[k]) * zv[:, k]
         spots[:, k + 1] = s * np.exp((mu - 0.5 * vol**2) * dt[k] + vol * math.sqrt(dt[k]) * z[:, k])
+        if variances is not None:
+            variances[:, k + 1] = np.maximum(var, 0.0)
         if dividends is not None:
             paid = sum(dividends.within(float(t[k]), float(t[k + 1])).amounts)
             if paid > 0.0:
@@ -207,4 +241,4 @@ def simulate_paths(
             default_index[hit] = k + 1
             post[hit] = spots[hit, k + 1] * (1.0 - default.eta)
             alive &= ~hit
-    return SpotPaths(t, spots, default_index, post)
+    return SpotPaths(t, spots, default_index, post, variances)

@@ -292,6 +292,7 @@ ou mois, sur l'horizon choisi (plafonné à l'échéance) :
 | Funding spread | Payé au-dessus de r sur le financement de l'obligation | 0 |
 | Purchase price | Prix payé, coupon couru inclus | CB Pricer Arb : prix de marché + couru s'il est saisi ; sinon le prix du modèle |
 | Simulate defaults | Défauts de Poisson du hedge model (PDE hedge model et Monte Carlo seulement) | non |
+| Heston world | L'action suit le modèle de Heston calibré, donc la vol réalisée est stochastique ; l'obligation reste valorisée et couverte à la vol de pricing fixe. Demande le choix de volatilité *Heston* ; *Realised vol* n'est alors pas utilisée | non |
 | Share drift | Rendement espéré de l'action, une vue sur elle (% par an) | vide : risque-neutre r − q − b |
 | Implied vol shock | Variation de la vol implicite à la date du choc, en points de vol (−5 : 5 points de moins) | 0 |
 | Shock date | Date du choc, en années | vide : la moitié de l'horizon |
@@ -317,6 +318,11 @@ Lecture :
   Δ ; le saut de la valorisation est la ligne *vega*. Avec *Realised vol after* égale à la
   vol choquée, le P&L moyen vaut à peu près cette ligne vega ; laissée vide, une
   réévaluation que l'action ne justifie pas se reperd en theta et gamma ;
+- monde Heston : la vol réalisée est aléatoire et va contre l'action (ρ < 0) ; le
+  tableau *Volatility scenario* donne les paramètres de Heston et la vol réalisée à 5 % /
+  médiane / 95 % sur les chemins. Compare la dispersion du P&L avec le monde à vol fixe :
+  l'écart est le coût de couvrir une vol stochastique avec un Delta à vol fixe (note de
+  cours 10) ;
 - tendance de l'action : la couverture en delta en retire l'effet de premier ordre, le P&L
   moyen bouge à peine ; la tendance change où finit l'action (bande de valeur du book,
   sorties : une action qui monte convertit ou est rappelée plus tôt).

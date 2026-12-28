@@ -22,6 +22,7 @@ from cbresearch.hedging import (
     simulate_paths,
 )
 from cbresearch.market import MarketData
+from cbresearch.market.heston import HestonParameters
 from cbresearch.pricing.credit import HazardModel, HazardPDEPricer
 from cbresearch.pricing.tsiveriotis_fernandes import TFPDEPricer
 
@@ -202,6 +203,25 @@ def test_realised_vol_regime_change() -> None:
     assert np.std(late) * math.sqrt(252) == pytest.approx(0.45, rel=0.02)
     with pytest.raises(ValidationError):
         simulate_paths(100.0, times, volatility=vols * 0.0, drift=0.0, n_paths=2)
+
+
+def test_heston_paths_keep_the_martingale_and_the_variance() -> None:
+    """Heston paths: risk-neutral mean, E[v_t], mean realised variance, ρ < 0."""
+    h = HestonParameters(v0=0.09, kappa=2.0, theta=0.04, xi=0.5, rho=-0.7)
+    times = hedge_times(1.0, 252)
+    p = simulate_paths(100.0, times, volatility=0.2, drift=0.0, n_paths=8000, seed=4, heston=h)
+    assert p.variances is not None
+    assert p.variances.shape == p.spots.shape
+    assert np.mean(p.spots[:, -1]) == pytest.approx(100.0, rel=0.01)
+    expected = h.theta + (h.v0 - h.theta) * math.exp(-h.kappa * 1.0)
+    assert np.mean(p.variances[:, -1]) == pytest.approx(expected, rel=0.05)
+    rv = p.realised_vols()
+    assert np.mean(rv**2) == pytest.approx(h.average_variance(1.0), rel=0.03)
+    # negative correlation: the paths that fall end with a higher variance
+    low = p.spots[:, -1] < np.median(p.spots[:, -1])
+    assert np.mean(p.variances[low, -1]) > np.mean(p.variances[~low, -1])
+    flat = simulate_paths(100.0, times, volatility=0.2, drift=0.0, n_paths=2, seed=4)
+    assert flat.variances is None
 
 
 def test_implied_vol_shock_books_vega_and_keeps_the_sum_exact(surface: ValueSurface) -> None:
