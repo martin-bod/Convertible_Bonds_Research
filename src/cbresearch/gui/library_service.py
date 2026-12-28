@@ -445,7 +445,7 @@ def market_inputs(
     elif vol in ("surface", "local", "heston"):
         sigma = "conversion"  # no surface: the single-expiry reading (historical without options)
     else:
-        sigma = vol  # type: ignore[assignment]  # "local" is handled above
+        sigma = vol  # type: ignore[assignment, unused-ignore]  # "local" is handled above
     md = snap.to_market_data(terms.conversion_price, sigma)
     q = terms.priced_dividend_yield(md.dividend_yield)
     if dividends == "discrete" and snap.dividend_history:
