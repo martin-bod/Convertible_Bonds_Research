@@ -151,7 +151,8 @@ def build_contract_terms(bond: ConvertibleBond, times: FloatArray) -> ContractTe
     accrued[n] = coupon[n]  # at maturity the final coupon is part of the redemption
 
     def active(s: float, e: float) -> BoolArray:
-        return (s < hi - _TIME_TOL) & (e >= lo - _TIME_TOL)
+        out: BoolArray = (s < hi - _TIME_TOL) & (e >= lo - _TIME_TOL)
+        return out
 
     w = bond.conversion_window
     can_convert = active(w.start, w.end)
